@@ -2,12 +2,13 @@ import asyncio
 import json
 import os
 from types import SimpleNamespace as NS
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import httpx
 import pytest
 import socketio
-from aiohttp import web
+from aiohttp import ClientWebSocketResponse, web
 
 os.environ.setdefault("CLIENT_SECRET", "test-client-secret")
 
@@ -85,6 +86,7 @@ def test_chat_still_routes_with_official_and_legacy_role_fields(monkeypatch, enc
     (payload if role_location == "root" else payload["profile"])["userRoleCode"] = "streamer"
     data = payload if encoding == "dict" else json.dumps(payload, ensure_ascii=False)
     if encoding == "bytes":
+        assert isinstance(data, str)
         data = data.encode("utf-8")
     asyncio.run(emit(make_session().socket_client, "CHAT", data))
     message.assert_awaited_once_with("channel", "!타이머", "streamer", user_id="viewer", user_name="시청자")
@@ -109,6 +111,7 @@ def test_chat_filters_configured_bots_and_keeps_receiving_after_bad_data(monkeyp
 def test_chat_command_is_available_while_optional_subscriptions_are_pending(monkeypatch, force_recreate):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         manager = session_manager.SessionManager()
         old_session = NS(socket_client=NS(disconnect=AsyncMock()))
         if force_recreate:
@@ -139,6 +142,7 @@ def test_chat_command_is_available_while_optional_subscriptions_are_pending(monk
             monkeypatch.setattr(chat, "_client", http)
             await manager.get_or_create_session("channel", force_recreate=force_recreate)
         command.assert_awaited_once()
+        assert command.await_args is not None
         assert command.await_args.args[1] is session
     asyncio.run(run())
 
@@ -146,6 +150,7 @@ def test_chat_command_is_available_while_optional_subscriptions_are_pending(monk
 def test_system_tracks_confirmation_unsubscribe_and_revocation():
     async def run():
         client = make_session().socket_client
+        assert client is not None
         await emit(client, "SYSTEM", system("subscribed", "DONATION", "other"))
         assert not client.subscribed_events
         for event in chat_client.EVENT_TYPES:
@@ -180,6 +185,7 @@ def test_initial_connection_resolves_future_and_reconnect_calls_restore():
 def test_all_subscriptions_use_same_session_and_user_token(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         requests = []
         async def respond(request):
             requests.append(request)
@@ -201,6 +207,7 @@ def test_all_subscriptions_use_same_session_and_user_token(monkeypatch):
 def test_optional_failure_preserves_chat_and_other_event(monkeypatch, failure):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         requests = []
         async def respond(request):
             event = request.url.path.rsplit("/", 1)[1].upper()
@@ -223,6 +230,7 @@ def test_optional_failure_preserves_chat_and_other_event(monkeypatch, failure):
 def test_401_refreshes_token_and_retries_same_event(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         tokens = []
         async def refresh():
             session.access_token = "renewed"
@@ -245,8 +253,11 @@ def test_401_refreshes_token_and_retries_same_event(monkeypatch):
 def test_http_success_without_system_confirmation_is_not_subscribed(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         wait = session.socket_client.wait_for_subscription
-        session.socket_client.wait_for_subscription = lambda event: wait(event, timeout=0.001)
+        async def short_wait(event: str, timeout: float = 5):
+            return await wait(event, timeout=0.001)
+        monkeypatch.setattr(session.socket_client, "wait_for_subscription", short_wait)
         async with httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(
             lambda request: httpx.Response(200))) as http:
             monkeypatch.setattr(chat, "_client", http)
@@ -258,14 +269,22 @@ def test_http_success_without_system_confirmation_is_not_subscribed(monkeypatch)
 def test_delayed_confirmation_and_concurrent_restore_do_not_duplicate_requests(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
+        client = session.socket_client
         requests, confirmations = [], []
-        async def confirm(event):
-            await asyncio.sleep(0.001)
-            await emit(session.socket_client, "SYSTEM", system("subscribed", event))
+        wait_for_subscription = client.wait_for_subscription
+
+        async def confirm_when_waiting(event, timeout=5.0):
+            assert event in requests
+            assert event not in client.subscribed_events
+            confirmations.append(asyncio.create_task(emit(client, "SYSTEM", system("subscribed", event))))
+            return await wait_for_subscription(event, timeout)
+
+        monkeypatch.setattr(client, "wait_for_subscription", confirm_when_waiting)
+
         async def respond(request):
             event = request.url.path.rsplit("/", 1)[1].upper()
             requests.append(event)
-            confirmations.append(asyncio.create_task(confirm(event)))
             return httpx.Response(200)
         async with httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(respond)) as http:
             monkeypatch.setattr(chat, "_client", http)
@@ -279,6 +298,7 @@ def test_delayed_confirmation_and_concurrent_restore_do_not_duplicate_requests(m
 def test_revoked_event_is_not_retried_but_cancelled_event_is_recovered(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         client = session.socket_client
         for event in chat_client.EVENT_TYPES:
             await emit(client, "SYSTEM", system("subscribed", event))
@@ -300,8 +320,10 @@ def test_revoked_event_is_not_retried_but_cancelled_event_is_recovered(monkeypat
 def test_response_for_old_session_key_is_not_treated_as_success(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         async def respond(request):
             session.session_key = "new-key"
+            assert session.socket_client is not None
             session.socket_client.session_key = "new-key"
             return httpx.Response(200)
         async with httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(respond)) as http:
@@ -314,6 +336,7 @@ def test_response_for_old_session_key_is_not_treated_as_success(monkeypatch):
 def test_reconnect_resubscribes_all_events_with_new_key(monkeypatch):
     async def run():
         session = make_session()
+        assert session.socket_client is not None
         keys = []
         async def respond(request):
             keys.append(request.url.params["sessionKey"])
@@ -354,7 +377,9 @@ def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monk
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
-        port = site._server.sockets[0].getsockname()[1]
+        address = runner.addresses[0]
+        assert isinstance(address, tuple)
+        port = address[1]
         url = f"http://127.0.0.1:{port}"
         session = chat.ChzzkSessions("channel")
         session.access_token, session.channel_name = "test-access-token", "name"
@@ -373,12 +398,17 @@ def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monk
                 monkeypatch.setattr(chat, "_client", http)
                 await manager.get_or_create_session("channel")
                 first_key = session.session_key
+                assert session.socket_client is not None
                 await sio._emit_internal(first_key, "CHAT", json.dumps(payload), namespace="/")
                 await asyncio.wait_for(received.wait(), 2)
                 received.clear()
                 # 명시적 disconnect 대신 전송 연결을 끊어 내장 자동 재연결 경로를 검증한다.
-                await session.socket_client.socketio.eio.ws.close()
+                # Engine.IO 3.x의 ws 선언과 달리 aiohttp 연결의 실제 값은 비동기 클라이언트다.
+                websocket = cast(ClientWebSocketResponse, session.socket_client.socketio.eio.ws)
+                assert isinstance(websocket, ClientWebSocketResponse)
+                await websocket.close()
                 async def wait_subscribed():
+                    assert session.socket_client is not None
                     while session.session_key == first_key or session.socket_client.subscribed_events != set(chat_client.EVENT_TYPES):
                         await asyncio.sleep(0.01)
                 await asyncio.wait_for(wait_subscribed(), 5)

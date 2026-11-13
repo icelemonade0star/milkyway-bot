@@ -27,6 +27,14 @@
 - Resolve newly introduced type errors before reporting completion. Passing runtime tests alone does not replace type checking.
 - Handle optional values explicitly. When a third-party library has inaccurate synchronous/asynchronous type declarations, verify the actual client and return type before using a narrowly scoped `cast`; do not hide errors with blanket type-checking suppression.
 
+## 테스트 설계 원칙
+
+- 중요한 동작이나 계약이 깨질 때 실패하는 테스트만 작성한다. 기존 테스트로 잡을 수 있으면 재사용하고, 실패·경계 조건은 실제 위험에 맞춰 고른다. 버그를 재현할 수 있으면 회귀 테스트가 수정 전에는 실패하고 수정 후에는 통과하는지 확인한다.
+- 결함을 잡을 수 있는 가장 단순한 계층에서 검증한다. 브라우저나 DB 통합 테스트는 해당 환경에서만 드러나는 결함을 확인할 때 쓴다.
+- 요구사항과 입력을 기준으로 반환값, 저장 상태, 사용자 동작 등 관찰 가능한 결과를 검증한다. 문구나 스타일은 그 값 자체가 요구사항일 때만 검증한다.
+- 테스트 상태를 격리하고 관찰 가능한 완료 조건을 기다린다. mock은 제어가 필요한 경계에 쓴다.
+- 실패 원인을 확인한 뒤 검증을 수정하거나 제거한다. 완료 보고에 실행 결과와 미실행 사유를 남긴다.
+
 ## Temporary artifacts
 
 - Keep temporary test and verification output in Git-ignored locations such as `artifacts/` or the system temporary directory.

@@ -26,7 +26,7 @@ class ChzzkChatClient(BaseChatClient):
             reconnection=True,      # 자동 재연결 활성화
             reconnection_attempts=5 # 재연결 시도 횟수
             )
-        self.session_key = None
+        self.session_key: str | None = None
         self.session_key_future = session_key_future
         self.on_reconnect = on_reconnect
         self.subscribed_events: set[str] = set()
@@ -104,13 +104,13 @@ class ChzzkChatClient(BaseChatClient):
             if not isinstance(raw_data.get('profile'), dict) or not isinstance(raw_data.get('content'), str):
                 return
             nickname = raw_data.get('profile', {}).get('nickname')
-            user_id = raw_data.get('senderChannelId')
+            user_id = raw_data.get('senderChannelId') or ""
             
             # 봇 자신 및 설정된 다른 봇들의 메시지는 무시
             if nickname in config.BOT_NICKNAMES:
                 return
 
-            message = raw_data.get('content')
+            message = raw_data['content']
             role = raw_data.get('userRoleCode') or raw_data.get('profile', {}).get('userRoleCode')
             # 어느 세션에서 발생한 채팅인지 식별자와 함께 출력
             self.logger.info(f"💬{role} : [{nickname}] {message}")

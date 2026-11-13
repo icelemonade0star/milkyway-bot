@@ -49,6 +49,15 @@ _WS_CONNECT_KWARGS = _ws_connect_kwargs()
 _OVERLAY_QUEUE_MAX = 50
 
 
+def _json_object(value) -> dict:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
 class ChzzkRawChatClient:
     def __init__(self, platform_channel_id: str):
         self.platform_channel_id = platform_channel_id
@@ -136,8 +145,12 @@ class ChzzkRawChatClient:
             data = json.loads(raw_msg)
         except (json.JSONDecodeError, TypeError):
             return
+        if not isinstance(data, dict):
+            return
 
         cmd = data.get("cmd")
+        if not isinstance(cmd, int) or isinstance(cmd, bool):
+            return
 
         if cmd == 0:
             pong = json.dumps({
@@ -154,24 +167,15 @@ class ChzzkRawChatClient:
             bdy = data.get("bdy", [])
             if isinstance(bdy, dict):
                 bdy = [bdy]
+            if not isinstance(bdy, list):
+                return
             for body in bdy:
                 if isinstance(body, dict):
                     await self._process_chat(body)
 
     async def _process_chat(self, body: dict):
-        profile = body.get("profile", {})
-        if isinstance(profile, str):
-            try:
-                profile = json.loads(profile)
-            except (json.JSONDecodeError, TypeError):
-                profile = {}
-
-        extras = body.get("extras", {})
-        if isinstance(extras, str):
-            try:
-                extras = json.loads(extras)
-            except (json.JSONDecodeError, TypeError):
-                extras = {}
+        profile = _json_object(body.get("profile"))
+        extras = _json_object(body.get("extras"))
 
         message = body.get("msg") or body.get("content") or ""
         if not message:
@@ -188,7 +192,7 @@ class ChzzkRawChatClient:
         role = profile.get("userRoleCode") or body.get("userRoleCode") or ""
         emojis = extras.get("emojis", {}) if isinstance(extras, dict) else {}
 
-        streaming_prop = profile.get("streamingProperty") or {}
+        streaming_prop = _json_object(profile.get("streamingProperty"))
 
         badges: list[str] = []
 
@@ -198,12 +202,13 @@ class ChzzkRawChatClient:
             badges.append(role_badge["imageUrl"])
 
         # 2. 구독 뱃지
-        sub_badge = (streaming_prop.get("subscription") or {}).get("badge") or {}
+        sub_badge = _json_object(streaming_prop.get("subscription")).get("badge") or {}
         if isinstance(sub_badge, dict) and sub_badge.get("imageUrl"):
             badges.append(sub_badge["imageUrl"])
 
         # 3. 시청자 표시 뱃지 목록 — { type, badge: { imageUrl } }
-        for vb in profile.get("viewerBadges") or []:
+        viewer_badges = profile.get("viewerBadges")
+        for vb in viewer_badges if isinstance(viewer_badges, list) else []:
             if not isinstance(vb, dict):
                 continue
             inner = vb.get("badge") or {}

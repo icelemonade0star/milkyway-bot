@@ -1,3 +1,5 @@
+"""수동 치지직 채팅 수집 도구: python scripts/probe_chzzk_raw_chat.py <channel_id>."""
+
 import argparse
 import asyncio
 import inspect

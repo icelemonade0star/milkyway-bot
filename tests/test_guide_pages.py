@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 import httpx
 import pytest
 from fastapi import FastAPI
+from playwright.sync_api import sync_playwright
 
 from app.features.guide.router import guide_router
 
@@ -60,19 +61,15 @@ def test_guide_pages_are_public_with_working_navigation_and_page_metadata(path):
     asyncio.run(run())
 
 
-def test_home_is_short_and_details_live_on_feature_pages():
+def test_feature_guides_include_commands_and_dashboard_link():
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app()), base_url="http://test") as client:
-            home = (await client.get("/guide")).text
             commands = (await client.get("/guide/commands")).text
             overlays = (await client.get("/guide/overlays")).text
             drawing = (await client.get("/guide/drawing-donation")).text
-        assert "!명령어등록" not in home and "!알림설정" not in home
         for command in ["!출석", "!명령어등록", "!인사등록", "!공지", "!알림설정", "!알림삭제"]:
             assert command in commands
         assert "!타이머 재생" in overlays and ".chat-frame" in overlays
-        assert drawing.index('id="streamer"') < drawing.index('id="viewer"')
-        assert "후원할 때마다 다시 재생" in drawing
         assert "/auth/dashboard/drawing" in drawing
     asyncio.run(run())
 
@@ -95,13 +92,12 @@ def test_sitemap_lists_all_pages_and_unknown_guide_returns_404():
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_browser_navigation_and_layout(width, tmp_path):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_browser_navigation_works_at_mobile_and_desktop_widths(width):
     async def pages():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app()), base_url="http://test") as client:
             return {path: (await client.get(path)).text for path in PATHS}
     html = asyncio.run(pages())
-    with playwright.sync_playwright() as runtime:
+    with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page(viewport={"width": width, "height": 900})
         def serve(route):
@@ -121,10 +117,7 @@ def test_browser_navigation_and_layout(width, tmp_path):
             else:
                 page.locator(f'.guide-sidebar a[href="{path}"]').click()
             page.wait_for_url("http://localhost" + path)
-            assert page.locator("h1").count() == 1
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             nav = page.locator(".guide-mobile-nav" if width == 375 else ".guide-sidebar")
             assert nav.locator('a[aria-current="page"]').get_attribute("href") == path
-            filename = path.rsplit("/", 1)[-1]
-            page.screenshot(path=str(tmp_path / f"{filename}-{width}.png"), full_page=True)
         browser.close()

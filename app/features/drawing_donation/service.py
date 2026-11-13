@@ -66,6 +66,10 @@ class DrawingDonationService:
                 await self.db.commit()
             except IntegrityError:
                 await self.db.rollback()
+                # rollback 후에는 channel도 만료되므로 명시적으로 다시 조회한다.
+                channel = await self.channel(platform_channel_id)
+                if channel is None:
+                    raise
                 setting = await self.db.get(V2DrawingDonationSetting, channel.id)
                 if setting is None:
                     raise
@@ -73,6 +77,8 @@ class DrawingDonationService:
 
     async def save_drawing(self, channel_id, payload: DrawingSaveRequest):
         channel, setting = await self.setting(channel_id)
+        # rollback은 ORM 속성을 만료시키므로 충돌 복구에 쓸 ID를 미리 보관한다.
+        channel_pk = channel.id
         options = DrawingDonationOptions.model_validate(setting.options) if setting else DrawingDonationOptions()
         if not options.enabled:
             raise HTTPException(403, "현재 그림 도네이션을 받지 않는 채널입니다.")
@@ -99,7 +105,7 @@ class DrawingDonationService:
         except IntegrityError:
             await self.db.rollback()
             existing = (await self.db.execute(select(V2DonationDrawing).where(
-                V2DonationDrawing.save_key == payload.save_key, V2DonationDrawing.channel_id == channel.id,
+                V2DonationDrawing.save_key == payload.save_key, V2DonationDrawing.channel_id == channel_pk,
             ))).scalar_one_or_none()
             if not existing:
                 raise

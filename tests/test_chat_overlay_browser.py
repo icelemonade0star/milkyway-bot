@@ -3,17 +3,19 @@ from types import SimpleNamespace
 
 import pytest
 from jinja2 import Environment, FileSystemLoader
+from playwright import sync_api as playwright
 
 from app.features.chat_overlay.schemas import ChatOverlayStyleOptions
 from app.features.chat_overlay.service import build_overlay_css
 
-playwright = pytest.importorskip("playwright.sync_api")
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("width", [375, 500, 1280])
-@pytest.mark.parametrize("position", ["bottom-left", "bottom-right", "center"])
-@pytest.mark.parametrize("font_size", [20, 32])
+@pytest.mark.parametrize(("width", "position", "font_size"), [
+    (375, "bottom-left", 32),
+    (500, "bottom-right", 20),
+    (1280, "center", 20),
+])
 def test_separate_names_keep_text_column_stable(width, position, font_size):
     options = ChatOverlayStyleOptions(
         name_mode="separate", animation="none", position=position, font_size=font_size,

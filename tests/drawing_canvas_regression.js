@@ -17,6 +17,19 @@
         }
     }
     const action = (tool, width, color, points) => ({type: 'stroke', tool, width, color, points});
+    // 비교 대상들이 같은 오류를 공유해도 잡을 수 있는 독립적인 기준점이다.
+    const probe = canvas(), pixel = (x, y) => Array.from(probe.getContext('2d').getImageData(x, y, 1, 1).data);
+    const line = {actions: [action('pen', 20, '#8b4db0', [{x: 40, y: 80, t: 100}, {x: 160, y: 80, t: 200}])]};
+    const drawProbe = api.createRenderer(probe, line, true);
+    drawProbe(99);
+    const before = pixel(40, 80);
+    drawProbe(100);
+    const start = pixel(40, 80), future = pixel(100, 80);
+    drawProbe(200);
+    const inside = pixel(100, 80), outside = pixel(100, 120);
+    api.stroke(probe.getContext('2d'), action('eraser', 10, '#ffffff', [{x: 100, y: 80, t: 0}]), true);
+    const erased = pixel(100, 80), retained = pixel(60, 80);
+    const anchors = {before, start, future, inside, outside, erased, retained};
     let seed = 42;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const editing = [];
@@ -36,8 +49,9 @@
         {x: 35.2, y: 21.7, t: 0}, {x: 361.8, y: 271.3, t: 100},
     ])]}, Infinity, true);
     const colorPixels = bytes(colorCanvas);
-    let wrongColor = 0;
+    let wrongColor = 0, coloredPixels = 0;
     for (let i = 0; i < colorPixels.length; i += 4) {
+        if (colorPixels[i + 3]) coloredPixels++;
         if (colorPixels[i + 3] && (colorPixels[i] !== 139 || colorPixels[i + 1] !== 77 || colorPixels[i + 2] !== 176 || colorPixels[i + 3] !== 255)) wrongColor++;
     }
     const ringPoints = Array.from({length: 73}, (_, i) => {
@@ -70,5 +84,5 @@
     } finally {
         prototype.getImageData = originalRead; prototype.fillRect = originalFill;
     }
-    return {editing, wrongColor, playback, finalDifferences, repeatedReads, repeatedStrokes};
+    return {anchors, editing, coloredPixels, wrongColor, playback, finalDifferences, repeatedReads, repeatedStrokes};
 }

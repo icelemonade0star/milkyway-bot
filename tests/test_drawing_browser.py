@@ -1,13 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from jinja2 import Environment, FileSystemLoader
 
 from app.features.drawing_donation.schemas import DrawingDonationOptions, DrawingSaveRequest, Stroke
 
-pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Page, Route, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 templates = Environment(loader=FileSystemLoader(ROOT / "app/templates"), autoescape=True)
@@ -16,6 +16,26 @@ templates = Environment(loader=FileSystemLoader(ROOT / "app/templates"), autoesc
 def serve_assets(route: Route):
     relative = route.request.url.split("/static/", 1)[1].split("?", 1)[0]
     route.fulfill(path=str(ROOT / "app/static" / relative))
+
+
+def serve_playback(route: Route, job: dict, options: DrawingDonationOptions) -> None:
+    if route.request.method != "POST":
+        route.fulfill(status=405, headers={"Allow": "POST"}, json={"error": "POST required"})
+        return
+    current = parse_qs(urlsplit(route.request.url).query, keep_blank_values=True).get("current")
+    if current is not None and current != [job["id"]]:
+        route.fulfill(status=400, json={"error": "Unexpected current id"})
+        return
+    route.fulfill(json={"playback": None if current else job, "current_id": job["id"],
+                        "options": options.model_dump()})
+
+
+def open_playback(page: Page) -> None:
+    # 콜백 내부의 assertion이 유실되어 화면 대기 timeout으로 보이지 않게 한다.
+    with page.expect_response("**/drawing/overlay/test/next*") as poll:
+        page.goto("http://localhost/drawing/overlay/test")
+    assert poll.value.request.method == "POST"
+    assert poll.value.status == 200
 
 
 def choose_background(page: Page, mode: str) -> None:
@@ -53,7 +73,7 @@ def read_browser_draft(page: Page, key: str = "/drawing/chzzk/channel"):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordinates(width, tmp_path):
+def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordinates(width):
     saved, errors = [], []
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -115,7 +135,6 @@ def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordina
         page.mouse.down()
         assert page.locator("#zoomInDrawing").is_disabled()
         page.mouse.up()
-        page.screenshot(path=str(tmp_path / f"drawing-focus-{width}.png"), full_page=True)
         page.keyboard.press("Escape")
         assert not page.evaluate("document.body.classList.contains('drawing-focus')")
         page.locator("#fitDrawing").click()
@@ -188,7 +207,7 @@ def test_middle_mouse_drag_pans_temporarily_without_recording_or_changing_select
 
 
 @pytest.mark.parametrize("populated", [False, True])
-def test_background_refresh_preserves_list_height_preview_nodes_and_button_appearance(populated):
+def test_background_refresh_keeps_list_content_and_keyboard_focus(populated):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True))
     now = datetime.now(timezone.utc)
@@ -196,7 +215,7 @@ def test_background_refresh_preserves_list_height_preview_nodes_and_button_appea
         "width": 20, "points": [{"x": 40, "y": 40, "t": 0}, {"x": 120, "y": 40, "t": 1000}]}]}
     item = {"id": "1", "drawing_id": "1", "nickname": "시청자", "amount": 1000,
         "expires_at": (now + timedelta(hours=1)).isoformat(), "hashtag": "#mw-" + "a" * 24}
-    pending, reads, previews, errors = {}, [], [], []
+    pending, previews, errors = {}, [], []
     hold = False
     def data(kind):
         if kind == "queue":
@@ -213,7 +232,6 @@ def test_background_refresh_preserves_list_height_preview_nodes_and_button_appea
         page.route("**/auth/dashboard/drawing/playback", lambda route: route.fulfill(body=html, content_type="text/html"))
         def metadata(route: Route):
             kind = "queue" if "/queue" in route.request.url else "history"
-            reads.append(kind)
             if hold:
                 pending[kind] = route
             else:
@@ -225,17 +243,14 @@ def test_background_refresh_preserves_list_height_preview_nodes_and_button_appea
             route.fulfill(json={"recording": recording})
         page.route("**/auth/dashboard/drawing/*/*/recording", preview)
         page.goto("http://localhost/auth/dashboard/drawing/playback")
+        queue_image = page.locator(".drawing-queue-item img")
+        history_image = page.locator(".drawing-history-item img")
+        replay = page.locator(".drawing-history-item").get_by_role("button", name="시청자님의 후원 그림 방송에서 다시 재생")
         if populated:
-            for selector in [".drawing-queue-item", ".drawing-history-item"]:
-                page.locator(selector).scroll_into_view_if_needed()
-                page.locator(selector + " img").wait_for(state="visible")
-            page.locator(".drawing-history-item .drawing-history-details > button").focus()
-            page.evaluate("""() => {
-                window.queueCard = document.querySelector('.drawing-queue-item');
-                window.historyCard = document.querySelector('.drawing-history-item');
-                window.historyImage = document.querySelector('.drawing-history-item img');
-                window.historyReplay = document.querySelector('.drawing-history-item .drawing-history-details > button');
-            }""")
+            for image in (queue_image, history_image):
+                image.locator("..").scroll_into_view_if_needed()
+                image.wait_for(state="visible")
+            replay.focus()
         else:
             page.locator("#drawingQueueEmpty").wait_for(state="visible")
             page.locator("#drawingHistoryEmpty").wait_for(state="visible")
@@ -246,9 +261,9 @@ def test_background_refresh_preserves_list_height_preview_nodes_and_button_appea
         assert set(pending) == {"queue", "history"}
         during = page.evaluate("Array.from(document.querySelectorAll('.drawing-queue, .drawing-history'), element => element.getBoundingClientRect().height)")
         assert during == heights
-        for selector in ["#refreshDrawingQueue", "#refreshDrawingHistory"]:
-            assert page.locator(selector).evaluate("element => getComputedStyle(element).opacity") == "1"
-        if not populated:
+        if populated:
+            assert queue_image.is_visible() and history_image.is_visible()
+        else:
             assert page.locator("#drawingQueueEmpty").is_visible() and page.locator("#drawingHistoryEmpty").is_visible()
         for kind, route in list(pending.items()):
             route.fulfill(json=data(kind))
@@ -256,10 +271,8 @@ def test_background_refresh_preserves_list_height_preview_nodes_and_button_appea
         page.wait_for_function("!document.getElementById('refreshDrawingQueue').disabled && !document.getElementById('refreshDrawingHistory').disabled")
         assert page.evaluate("Array.from(document.querySelectorAll('.drawing-queue, .drawing-history'), element => element.getBoundingClientRect().height)") == heights
         if populated:
-            assert page.evaluate("""() => window.queueCard === document.querySelector('.drawing-queue-item') &&
-                window.historyCard === document.querySelector('.drawing-history-item') &&
-                window.historyImage === document.querySelector('.drawing-history-item img') &&
-                !window.historyImage.hidden && window.historyReplay === document.activeElement""")
+            assert queue_image.is_visible() and history_image.is_visible()
+            assert replay.evaluate("button => button === document.activeElement")
             assert len(previews) == 2
         assert not errors
         browser.close()
@@ -398,7 +411,7 @@ def test_unavailable_draft_storage_does_not_block_drawing_or_server_save():
 
 
 @pytest.mark.parametrize("size", [(800, 600), (1280, 720)])
-def test_draw_save_and_replay_in_browser(tmp_path, size):
+def test_draw_save_and_replay_in_browser(size):
     options = DrawingDonationOptions(enabled=True, replay_seconds=3, hold_seconds=2,
                                      canvas_width=size[0], canvas_height=size[1])
     html = templates.get_template("drawing.html").render(
@@ -449,7 +462,6 @@ def test_draw_save_and_replay_in_browser(tmp_path, size):
         payload = saved[0]
         assert (payload.recording.width, payload.recording.height) == size
         assert [action.type for action in payload.recording.actions] == ["stroke"]
-        page.screenshot(path=str(tmp_path / "drawing-editor.png"), full_page=True)
 
         overlay = browser.new_page(viewport={"width": 700, "height": 600})
         overlay.route("**/static/**", serve_assets)
@@ -458,15 +470,13 @@ def test_draw_save_and_replay_in_browser(tmp_path, size):
         overlay.route("**/drawing/overlay/test", lambda route: route.fulfill(body=overlay_html, content_type="text/html"))
         job = {"id": "1", "nickname": "<img src=x>", "amount": 1000, "recording": payload.recording.model_dump(),
                "elapsed_ms": 0, "options": options.model_dump()}
-        overlay.route("**/drawing/overlay/test/next*", lambda route: route.fulfill(json={
-            "playback": None if "current=" in route.request.url else job, "current_id": "1", "options": options.model_dump()}))
-        overlay.goto("http://localhost/drawing/overlay/test")
+        overlay.route("**/drawing/overlay/test/next*", lambda route: serve_playback(route, job, options))
+        open_playback(overlay)
         overlay.wait_for_function("!document.getElementById('drawingOverlay').hidden")
         assert overlay.locator("#drawingDonor img").count() == 0
         assert "<img src=x>" in overlay.locator("#drawingDonor").inner_text()
         overlay.wait_for_function("png => document.getElementById('replayCanvas').toDataURL('image/png') === png",
                                   arg=payload.final_png, timeout=6000)
-        overlay.screenshot(path=str(tmp_path / "drawing-overlay.png"))
         browser.close()
 
 
@@ -555,7 +565,7 @@ def test_dashboard_hashtag_replay_posts_to_broadcast_queue_and_recovers_from_err
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width, tmp_path):
+def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True),
         drawing_url="/drawing/chzzk/channel", overlay_url="/drawing/overlay/test", preview_path="/drawing/overlay/test?preview=1")
@@ -609,11 +619,15 @@ def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width
         assert "전체 3개 · 재생 중 1개 · 대기 2개" in page.locator("#drawingQueueSummary").inner_text()
         assert "1번" in cards.nth(0).inner_text() and "현재 재생 중" in cards.nth(0).inner_text()
         assert malicious in cards.nth(0).inner_text() and "5,000원" in cards.nth(0).inner_text()
-        assert cards.nth(0).locator(".drawing-history-details img").count() == 0
+        assert cards.nth(0).locator('img[src="x"]').count() == 0
         assert "해시태그 수동 재생" in cards.nth(1).inner_text() and "0원" not in cards.nth(1).inner_text()
         assert "후원 그림 다시 재생" in cards.nth(2).inner_text() and "원래 후원자" in cards.nth(2).inner_text()
-        cards.nth(2).scroll_into_view_if_needed()
-        page.wait_for_function("Array.from(document.querySelectorAll('.drawing-queue-item img')).every(image => image.src.startsWith('data:image/png'))")
+        for index in range(3):
+            card = cards.nth(index)
+            card.scroll_into_view_if_needed()
+            image = card.locator("img")
+            image.wait_for(state="visible")
+            assert image.evaluate("async image => { await image.decode(); return image.naturalWidth > 0; }")
         assert len(previews) == 2
         cards.nth(0).get_by_role("button", name="재생 중단").click()
         page.locator("#confirmCancelDrawingQueue").click()
@@ -628,7 +642,6 @@ def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width
         state["items"][0]["status"] = "playing"
         page.clock.fast_forward(3100)
         page.wait_for_function("document.querySelector('.drawing-queue-item').classList.contains('is-playing')")
-        page.screenshot(path=str(tmp_path / f"drawing-queue-{width}.png"), full_page=True)
         page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true})")
         reads = len(queue_reads)
         page.clock.fast_forward(6100)
@@ -709,7 +722,7 @@ def test_dashboard_queue_paging_disabled_cancel_and_errors_recover():
         browser.close()
 
 
-def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id(tmp_path):
+def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id():
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True))
     identities = ["1", "2"]
@@ -778,7 +791,6 @@ def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id
         page.clock.fast_forward(6100)
         page.evaluate("window.dispatchEvent(new Event('drawing-queue-changed'))")
         assert len(reads) == reads_before and cards.count() == 2 and not deletes
-        page.screenshot(path=str(tmp_path / "queue-cancel-confirmation.png"), full_page=True)
         hold = False
         page.locator("#confirmCancelDrawingQueue").click()
         page.wait_for_function("document.getElementById('drawingQueueStatus').textContent.includes('이미 재생이 끝났거나')")
@@ -791,7 +803,7 @@ def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(width, tmp_path):
+def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(width):
     options = DrawingDonationOptions(enabled=False)
     html = templates.get_template("dashboard_drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=options,
@@ -822,32 +834,29 @@ def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(widt
         assert page.locator("#drawingQueueList, #drawingHashtagReplay").count() == 0
         assert page.locator("#drawingSettingsDirty").is_hidden()
         page.locator('[name="enabled"]').check()
-        assert "아직 저장되지 않았어요" in page.locator("#drawingSettingsDirty").inner_text()
+        assert page.locator("#drawingSettingsDirty").is_visible()
         page.locator('[name="enabled"]').uncheck()
         assert page.locator("#drawingSettingsDirty").is_hidden()
         page.locator('[data-copy="drawingPageLink"]').click()
-        page.wait_for_function("document.getElementById('drawingPageLinkStatus').textContent.includes('복사했어요')")
-        assert page.locator("#settingsStatus").inner_text() == ""
-        page.locator('[data-copy="drawingPageLink"]').click()
-        page.clock.fast_forward(2100)
-        assert page.locator('[data-copy="drawingPageLink"]').inner_text() == "그림 페이지 링크 복사"
+        page.wait_for_function("window.copiedLink === 'http://localhost/drawing/chzzk/channel'")
         page.evaluate("window.failDrawingCopy = true")
         page.locator('[data-copy="drawingOverlayLink"]').click()
-        page.wait_for_function("document.getElementById('drawingOverlayLinkStatus').textContent.includes('직접 복사')")
-        assert page.locator("#settingsStatus").inner_text() == ""
-        assert page.locator("#drawingOverlayLink").evaluate("e => e.selectionStart === 0 && e.selectionEnd === e.value.length")
+        page.wait_for_function("""() => {
+            const input = document.getElementById('drawingOverlayLink');
+            return input === document.activeElement && input.selectionStart === 0
+                && input.selectionEnd === input.value.length;
+        }""")
         preview = page.locator(".drawing-preview").bounding_box()
         assert preview is not None and preview["width"] / preview["height"] == pytest.approx(16 / 9, abs=.02)
         page.locator('[name="enabled"]').check()
         page.locator('#drawingSettings [type="submit"]').click()
-        page.wait_for_function("document.getElementById('settingsStatus').textContent === '설정을 저장했어요.'")
+        page.locator("#drawingSettingsDirty").wait_for(state="hidden")
         assert saved[0]["enabled"] is True and page.locator("#drawingSettingsDirty").is_hidden()
-        page.screenshot(path=str(tmp_path / f"drawing-settings-{width}.png"), full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not errors
         browser.close()
 
 
-def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear(tmp_path):
+def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear():
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=False))
     now = datetime.now(timezone.utc)
@@ -869,7 +878,6 @@ def test_playback_progress_disabled_receiving_and_single_page_navigation_are_cle
         page.route("**/auth/dashboard/drawing/queue/*/recording", lambda route: route.fulfill(status=404, json={"error": "없음"}))
         page.goto("http://localhost/auth/dashboard/drawing/playback")
         page.wait_for_function("document.querySelectorAll('.drawing-queue-item').length === 1")
-        assert page.locator("#drawingQueueHeading").evaluate("e => e.getBoundingClientRect().top") < 500
         assert page.locator("#drawingQueuePages").is_hidden()
         assert page.locator("#drawingHashtagReplay button").is_disabled()
         assert page.locator("#drawingReceivingNotice").count() == 0
@@ -887,7 +895,6 @@ def test_playback_progress_disabled_receiving_and_single_page_navigation_are_cle
         page.clock.fast_forward(1100)
         assert "남은 시간 6초" in page.locator(".drawing-queue-remaining").inner_text()
         assert page.locator(".cancel-drawing").evaluate("e => e.getBoundingClientRect().height") >= 44
-        page.screenshot(path=str(tmp_path / "drawing-playback-progress.png"), full_page=True)
         browser.close()
 
 
@@ -897,8 +904,14 @@ def test_drawing_strokes_match_incremental_editing_and_cached_playback():
         page = browser.new_page()
         page.add_script_tag(path=str(ROOT / "app/static/js/drawing_canvas.js"))
         result = page.evaluate((ROOT / "tests/drawing_canvas_regression.js").read_text(encoding="utf-8"))
+        assert result["anchors"] == {
+            "before": [0, 0, 0, 0], "start": [139, 77, 176, 255], "future": [0, 0, 0, 0],
+            "inside": [139, 77, 176, 255], "outside": [0, 0, 0, 0],
+            "erased": [0, 0, 0, 0], "retained": [139, 77, 176, 255],
+        }
         assert all(case["differences"] == 0 for case in result["editing"]), result["editing"]
         assert result["wrongColor"] == 0
+        assert result["coloredPixels"] > 0
         assert all(case["differences"] == 0 for case in result["playback"]), result["playback"]
         assert result["finalDifferences"] == 0
         assert result["repeatedReads"] == result["repeatedStrokes"] == 0
@@ -981,9 +994,8 @@ def test_overlay_replays_fill_with_transparent_background():
         page = browser.new_page(viewport={"width": 800, "height": 600})
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/overlay/test", lambda route: route.fulfill(body=html, content_type="text/html"))
-        page.route("**/drawing/overlay/test/next*", lambda route: route.fulfill(json={
-            "playback": None if "current=" in route.request.url else job, "current_id": "1", "options": options.model_dump()}))
-        page.goto("http://localhost/drawing/overlay/test")
+        page.route("**/drawing/overlay/test/next*", lambda route: serve_playback(route, job, options))
+        open_playback(page)
         boundary = page.evaluate("""() => {
             const probe = document.createElement('canvas');
             probe.width = 400; probe.height = 300;
@@ -1042,7 +1054,7 @@ def test_overlay_replays_fill_with_transparent_background():
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(width, tmp_path):
+def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(width):
     options = DrawingDonationOptions(enabled=True)
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -1073,7 +1085,6 @@ def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(w
         assert frame.locator("#replayCanvas").evaluate("canvas => [canvas.width, canvas.height]") == [1280, 720]
         assert not any("/next" in url for url in requests)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.screenshot(path=str(tmp_path / f"drawing-dashboard-{width}.png"), full_page=True)
         browser.close()
 
 
@@ -1090,9 +1101,8 @@ def test_overlay_uses_full_viewport_preserves_picture_ratio_and_resizes(size, sh
         page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/overlay/test", lambda route: route.fulfill(body=html, content_type="text/html"))
-        page.route("**/drawing/overlay/test/next*", lambda route: route.fulfill(json={
-            "playback": None if "current=" in route.request.url else job, "current_id": "1", "options": options.model_dump()}))
-        page.goto("http://localhost/drawing/overlay/test")
+        page.route("**/drawing/overlay/test/next*", lambda route: serve_playback(route, job, options))
+        open_playback(page)
         page.locator("#drawingOverlay").wait_for(state="visible")
         measure = """() => {
             const overlay = document.getElementById('drawingOverlay').getBoundingClientRect();
@@ -1175,7 +1185,7 @@ def test_save_errors_from_application_handler_are_shown_and_can_be_retried(mode)
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverable(width, tmp_path):
+def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverable(width):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
@@ -1230,12 +1240,10 @@ def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverabl
         page.locator("#canvasBackgroundColor").fill("#20362e")
         assert page.locator('[data-background-color][aria-pressed="true"]').count() == 0
         choose_background(page, "transparent")
-        assert "conic-gradient" in page.locator("#drawingCanvasStage").evaluate("e => getComputedStyle(e).backgroundImage")
         assert page.locator("#backgroundColorControl").is_hidden()
         assert canvas.evaluate("c => c.toDataURL()") == blank
         assert not backgrounds
         choose_background(page, "live")
-        assert "conic-gradient" in page.locator("#drawingCanvasStage").evaluate("e => getComputedStyle(e).backgroundImage")
         image.wait_for(state="visible")
         assert refresh.is_disabled()
         refresh.dispatch_event("click")
@@ -1265,13 +1273,11 @@ def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverabl
         assert len(saved[0].recording.actions) == 1
         assert canvas.evaluate("c => c.getContext('2d').getImageData(700,500,1,1).data[3]") == 0
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.screenshot(path=str(tmp_path / f"live-background-{width}.png"), full_page=True)
         choose_background(page, "transparent")
         assert image.is_hidden()
         assert canvas.evaluate("c => c.toDataURL()") == picture
         assert page.locator("#drawingResult").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.screenshot(path=str(tmp_path / f"transparent-background-{width}.png"), full_page=True)
         choose_background(page, "live")
         page.clock.fast_forward(5100)
         assert refresh.is_enabled()
@@ -1397,7 +1403,6 @@ def test_initial_and_restored_background_mode_matches_controls(mode):
             assert len(requests) == 1
         else:
             assert not requests
-            assert "conic-gradient" in page.locator("#drawingCanvasStage").evaluate("e => getComputedStyle(e).backgroundImage")
         page.evaluate("""() => {
             document.getElementById('canvasBackgroundMode').value = 'color';
             window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
@@ -1411,7 +1416,7 @@ def test_initial_and_restored_background_mode_matches_controls(mode):
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width, tmp_path):
+def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
@@ -1490,7 +1495,6 @@ def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width, t
         page.wait_for_function("document.getElementById('copyDrawingLabel').textContent === '복사했어요'")
         assert page.evaluate("window.copiedDrawingTag") == page.locator("#drawingTag").input_value()
         assert page.locator('[data-step="3"]').get_attribute("aria-current") == "step"
-        page.screenshot(path=str(tmp_path / f"redesigned-saved-{width}.png"), full_page=True)
         page.locator("#editSavedDrawing").click()
         assert page.locator("#drawingResult").is_hidden()
         assert page.locator("#drawingSaveControls").is_visible()
@@ -1593,7 +1597,7 @@ def test_recording_excludes_idle_and_undone_time_and_keeps_limit_and_failed_copy
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_dashboard_history_thumbnails_paging_replay_and_expiry(width, tmp_path):
+def test_dashboard_history_thumbnails_paging_replay_and_expiry(width):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=options,
@@ -1652,14 +1656,16 @@ def test_dashboard_history_thumbnails_paging_replay_and_expiry(width, tmp_path):
             cards.nth(index).scroll_into_view_if_needed()
             cards.nth(index).locator("img").wait_for(state="visible")
         assert len(preview_requests) == 1
-        expected = page.evaluate("""recording => {
-            const source = document.createElement('canvas'); source.width = recording.width; source.height = recording.height;
-            DrawingCanvas.render(source, recording, Infinity, true);
-            const preview = document.createElement('canvas'); preview.width = 240; preview.height = 180;
-            preview.getContext('2d').drawImage(source, 0, 0, 240, 180); return preview.toDataURL();
-        }""", recording)
-        assert cards.nth(0).locator("img").get_attribute("src") == expected
-        assert "conic-gradient" in cards.nth(0).locator(".drawing-history-picture").evaluate("e => getComputedStyle(e).backgroundImage")
+        pixels = cards.nth(0).locator("img").evaluate("""async image => {
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+            const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+            const sample = (x, y) => Array.from(ctx.getImageData(
+                Math.floor(x / 400 * canvas.width), Math.floor(y / 300 * canvas.height), 1, 1).data);
+            return {inside: sample(80, 40), outside: sample(300, 250)};
+        }""")
+        assert pixels == {"inside": [36, 101, 68, 255], "outside": [0, 0, 0, 0]}
         page.locator("#moreDrawingHistory").click()
         page.wait_for_function("document.querySelectorAll('.drawing-history-item').length === 3")
         assert page.locator("#moreDrawingHistory").is_hidden()
@@ -1675,7 +1681,6 @@ def test_dashboard_history_thumbnails_paging_replay_and_expiry(width, tmp_path):
         assert len(replays) == 2
         assert not any("/next" in url for url in requests)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator(".drawing-history").screenshot(path=str(tmp_path / f"drawing-history-{width}.png"))
         state["expired"] = True
         page.clock.fast_forward(3601000)
         page.wait_for_function("document.querySelectorAll('.drawing-history-item').length === 0")

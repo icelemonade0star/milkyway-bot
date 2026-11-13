@@ -9,6 +9,8 @@ from uuid import uuid4
 from unittest.mock import AsyncMock, Mock
 
 import httpx
+import fakeredis
+from fakeredis.aioredis import FakeRedis
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -33,6 +35,7 @@ from app.features.chat.handling import events
 from app.features.drawing_donation.cleanup import DrawingDonationCleanup
 from app.features.drawing_donation import limits
 from app.features.drawing_donation import live_background, router as drawing_routes
+from app.features.drawing_donation import service as drawing_service
 from app.exception_handlers import register_exception_handlers
 
 
@@ -113,19 +116,53 @@ def donation(tag, **changes):
     return {"donationText": f"그림 보냅니다 {tag}!", "payAmount": "1000", "donatorNickname": "시청자", **changes}
 
 
-def test_saved_drawing_is_immutable_and_retry_returns_same_tag(db):
+def test_saved_drawing_is_immutable_and_retry_keeps_tag_and_expiry(db, monkeypatch):
+    now = datetime.now(timezone.utc)
+
+    class Clock:
+        @staticmethod
+        def now(tz=None):
+            return now
+
+    monkeypatch.setattr(drawing_service, "datetime", Clock)
+
     async def run():
+        nonlocal now
         service, _ = await enabled(db)
         payload = DrawingSaveRequest.model_validate(save_payload())
-        before_save = datetime.now(timezone.utc)
         first = await service.save_drawing("channel", payload)
-        assert before_save + timedelta(hours=1) <= first.expires_at <= datetime.now(timezone.utc) + timedelta(hours=1)
+        identity, tag = first.id, first.hashtag
+        recording = payload.recording.model_dump()
+        deadline = now + timedelta(hours=1)
+        assert first.expires_at == deadline
+        now += timedelta(minutes=10)
         second = await service.save_drawing("channel", payload)
-        assert first.id == second.id
-        assert drawing_tags(first.hashtag) == [first.hashtag]
-        assert first.recording == payload.recording.model_dump()
-        assert first.final_png == ""
+        assert second.id == identity and second.hashtag == tag
+        changed = save_payload(save_key=str(payload.save_key))
+        changed["recording"]["actions"][-1]["color"] = "#abcdef"
+        now += timedelta(minutes=10)
+        assert (await service.save_drawing("channel", DrawingSaveRequest.model_validate(changed))).id == identity
+        # 새 세션에서 읽어 같은 ORM 객체끼리 비교하는 것을 피한다.
+        with Session(db.session.get_bind()) as reader:
+            persisted = reader.get(V2DonationDrawing, identity)
+            assert persisted is not None
+            assert persisted.hashtag == tag and drawing_tags(tag) == [tag]
+            assert persisted.recording == recording and persisted.final_png == ""
+            assert drawing_service.utc(persisted.expires_at) == deadline
         assert len(db.session.scalars(select(V2DonationDrawing)).all()) == 1
+    asyncio.run(run())
+
+
+def test_save_key_cannot_be_reused_by_another_channel(db):
+    async def run():
+        service, _ = await enabled(db)
+        await enabled(db, "other")
+        payload = DrawingSaveRequest.model_validate(save_payload())
+        original = await service.save_drawing("channel", payload)
+        with pytest.raises(HTTPException) as error:
+            await service.save_drawing("other", payload)
+        assert error.value.status_code == 409
+        assert db.session.scalars(select(V2DonationDrawing)).all() == [original]
     asyncio.run(run())
 
 
@@ -853,9 +890,7 @@ def test_http_flow_requires_owner_login_and_private_overlay_token(db, monkeypatc
 
 @pytest.fixture
 def save_redis(monkeypatch):
-    fakeredis = pytest.importorskip("fakeredis.aioredis")
-    pytest.importorskip("lupa")
-    client = fakeredis.FakeRedis(server=pytest.importorskip("fakeredis").FakeServer(), decode_responses=True)
+    client = FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     monkeypatch.setattr(limits, "redis_client", client)
     monkeypatch.setattr(config, "DRAWING_DONATION_TRUST_PROXY_HEADERS", False)
     return client

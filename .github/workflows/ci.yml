@@ -11,23 +11,24 @@ on:
       - 'README.md'
 
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      python_version: ${{ steps.get_python_version.outputs.version }}
-
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Get Python Version
-      id: get_python_version
-      run: |
-        python_version=$(python scripts/get_python_version.py | jq -r .full)
-        echo "version=${python_version}" >> $GITHUB_OUTPUT
-
   test:
-    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: milkyway_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/milkyway_test
 
     steps:
     - uses: actions/checkout@v4
@@ -35,7 +36,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
-        python-version: ${{ needs.prepare.outputs.python_version }}
+        python-version-file: .python-version
 
     - name: Install dependencies
       run: |
@@ -52,13 +53,14 @@ jobs:
     - name: Check UTF-8 text files
       run: python scripts/check_utf8.py
 
-    - name: Check drawing donation and guide types
+    - name: Check feature and test types
       run: >-
         python -m pyright
         app/core/config.py app/db/models.py app/exception_handlers.py
         app/features/chat/handling/events.py app/features/guide/router.py
         app/features/drawing_donation app/lifespan.py app/main.py
-        tests/test_drawing_donation.py tests/test_drawing_browser.py tests/test_guide_pages.py
+        app/features/chat/clients/chat_client.py app/features/chat_overlay/chzzk_raw_client.py
+        tests/test_*.py tests/conftest.py scripts/probe_chzzk_raw_chat.py
 
     - name: Run tests
       run: pytest tests/
