@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import create_db_engine
 import app.core.database as db_module
+from app.core.log_archive import run_channel_log_archive
 from app.core.tunnel import ParamikoTunnel
 from app.features.chat.session_manager import session_manager
 from app.features.chat.session_watchdog import SessionWatchdog
@@ -69,7 +70,13 @@ async def lifespan(app: FastAPI):
     else:
         print("⚠️ DISCORD_TOKEN이 없어 디스코드 봇을 시작하지 않습니다.")
 
-    yield
+    log_archive_stop = asyncio.Event()
+    log_archive_task = asyncio.create_task(run_channel_log_archive(log_archive_stop))
+    try:
+        yield
+    finally:
+        log_archive_stop.set()
+        await log_archive_task
     
     # --- SHUTDOWN ---
     print("🔒 리소스 정리 시작")

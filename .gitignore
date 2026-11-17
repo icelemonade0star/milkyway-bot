@@ -36,6 +36,9 @@ MANIFEST
 pip-log.txt
 pip-delete-this-directory.txt
 
+# 채널 로그 및 압축 백업
+/logs/
+
 # Unit test / coverage reports
 htmlcov/
 .tox/

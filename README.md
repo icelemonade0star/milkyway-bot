@@ -222,3 +222,10 @@ curl -H "X-Admin-Token: your_token" https://milkywaybot.cloud/auth/list
 # 개발 모드 실행 (코드 변경 시 자동 재시작)
 uvicorn app.main:app --reload
 ```
+
+### 채널 로그 백업
+
+- 서버 시작 시와 이후 24시간마다 `logs/<채널>/chat_client.log`를 `logs/<채널>/archive/`에 gzip으로 백업합니다. 기존에 쌓인 채널 로그도 같은 방식으로 백업합니다.
+- 백업 중 새 기록은 `chat_client.log`에 이어서 쓰며, 압축 파일 저장을 마친 뒤 백업한 원본을 삭제합니다. 압축에 실패한 원본은 다음 실행에서 다시 처리합니다.
+- 압축 파일은 기본 30일 동안 보관합니다. `.env`의 `CHAT_LOG_BACKUP_RETENTION_DAYS`로 기간을 바꿀 수 있으며, `0`으로 설정하면 압축 파일을 계속 보관합니다.
+- Docker에서는 운영 로그와 백업을 같은 호스트 디렉터리 `./logs`에 저장합니다.

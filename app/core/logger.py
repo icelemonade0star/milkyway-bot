@@ -1,9 +1,28 @@
 import logging
-import os
 import sys
+from pathlib import Path
+from threading import Lock
 
 # 공통 로그 포맷 정의
 LOG_FORMAT = "%(asctime)s - [%(name)s] - %(levelname)s - %(message)s"
+CHANNEL_LOG_ROOT = Path("logs")
+CHANNEL_LOG_NAME = "chat_client.log"
+_channel_logger_lock = Lock()
+
+
+class _ChannelLogHandler(logging.FileHandler):
+    def rotate(self, destination: Path) -> None:
+        self.acquire()
+        try:
+            if self.stream is not None:
+                try:
+                    self.stream.close()
+                finally:
+                    self.stream = None
+            Path(self.baseFilename).rename(destination)
+        finally:
+            self.release()
+
 
 def setup_global_logging():
     """앱 전역 로깅 설정 (Main 진입점에서 호출 권장)"""
@@ -14,31 +33,34 @@ def setup_global_logging():
         force=True,
     )
 
+
 def get_logger(name: str):
     """일반 모듈용 표준 로거"""
     return logging.getLogger(name)
 
-def get_channel_logger(channel_name: str):
-    """
-    채팅 클라이언트 전용 로거 (기존 ChatClient 내부 로직 이동)
-    - logs/{channel_name}/chat_client.log 에 파일로 저장
-    - 콘솔 중복 출력을 막기 위해 propagate=False 설정
-    """
-    logger = logging.getLogger(f"Chzzk.{channel_name}")
-    logger.setLevel(logging.DEBUG)
-    logger.propagate = False 
 
-    # 로그 디렉토리 생성 (OS 호환 경로)
-    log_dir = os.path.join("logs", channel_name)
-    os.makedirs(log_dir, exist_ok=True)
-    log_file = os.path.join(log_dir, "chat_client.log")
-    
-    # 중복 핸들러 추가 방지
-    if not logger.handlers:
-        file_handler = logging.FileHandler(log_file, encoding='utf-8')
-        file_handler.setLevel(logging.DEBUG)
-        formatter = logging.Formatter(LOG_FORMAT)
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
-    
+def get_channel_logger(channel_name: str) -> logging.Logger:
+    """채팅 클라이언트 로그를 logs/{channel_name}/chat_client.log에 기록한다."""
+    with _channel_logger_lock:
+        logger = logging.getLogger(f"Chzzk.{channel_name}")
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        if not logger.handlers:
+            log_dir = CHANNEL_LOG_ROOT / channel_name
+            log_dir.mkdir(parents=True, exist_ok=True)
+            file_handler = _ChannelLogHandler(log_dir / CHANNEL_LOG_NAME, encoding="utf-8")
+            file_handler.setLevel(logging.DEBUG)
+            file_handler.setFormatter(logging.Formatter(LOG_FORMAT))
+            logger.addHandler(file_handler)
     return logger
+
+
+def rotate_channel_log(source: Path, destination: Path) -> None:
+    # 핸들러가 없는 채널의 로그도 같은 경로 규칙으로 백업한다.
+    with _channel_logger_lock:
+        logger = logging.getLogger(f"Chzzk.{source.parent.name}")
+        for handler in logger.handlers:
+            if isinstance(handler, _ChannelLogHandler) and Path(handler.baseFilename) == source:
+                handler.rotate(destination)
+                return
+        source.rename(destination)

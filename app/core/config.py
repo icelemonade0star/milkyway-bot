@@ -65,6 +65,9 @@ LIVE_STATE_POLL_CONCURRENCY = int(os.getenv("LIVE_STATE_POLL_CONCURRENCY", "5"))
 # --- 채팅 세션 워치독 (끊긴 채팅 세션 자동 감지/재생성) ---
 SESSION_WATCHDOG_INTERVAL_SECONDS = int(os.getenv("SESSION_WATCHDOG_INTERVAL_SECONDS", "3600"))
 
+# 채널 로그 압축 백업 보관 기간 (0이면 자동 삭제하지 않음)
+CHAT_LOG_BACKUP_RETENTION_DAYS = int(os.getenv("CHAT_LOG_BACKUP_RETENTION_DAYS", "30"))
+
 # 그림 데이터 정리 주기 (기본 30분)
 DRAWING_DONATION_CLEANUP_INTERVAL_SECONDS = int(os.getenv("DRAWING_DONATION_CLEANUP_INTERVAL_SECONDS", "1800"))
 
