@@ -8,21 +8,42 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    concurrency:
+      group: milkyway-bot-production
+      queue: max
+      cancel-in-progress: false
     if: |
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' ||
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
 
     steps:
     - uses: actions/checkout@v4
       with:
         ref: ${{ env.DEPLOY_SHA }}
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check production revision before publishing
+      shell: bash
+      run: |
+        git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+        git diff --quiet "$DEPLOY_SHA" origin/main -- . ':(exclude,glob)**/*.md' ':(exclude)docs/**' || {
+          echo "::error::main과 배포 대상의 코드가 다르거나 변경 범위를 확인하지 못했습니다."
+          exit 1
+        }
 
     - name: Read Python version
       run: echo "PYTHON_VERSION=$(cat .python-version)" >> "$GITHUB_ENV"
@@ -65,9 +86,14 @@ jobs:
             set -eu
             cd /app/milkywayBot
 
+            git fetch origin main
+            git merge-base --is-ancestor "$DEPLOY_SHA" FETCH_HEAD
+            git diff --quiet "$DEPLOY_SHA" FETCH_HEAD -- . ':(exclude,glob)**/*.md' ':(exclude)docs/**' || {
+              echo "main 변경 범위를 확인할 수 없거나 더 최신 코드가 있어 배포를 중단합니다."
+              exit 1
+            }
             cp .env .env.bak
-            git fetch origin
-            git reset --hard $DEPLOY_SHA
+            git reset --hard "$DEPLOY_SHA"
             mv .env.bak .env
 
             # 디렉터리 마운트를 유지하며 이번 배포의 설정을 전달한다.
