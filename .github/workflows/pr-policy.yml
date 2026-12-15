@@ -1,0 +1,32 @@
+name: PR policy
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  branch-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check source branch and release title
+        shell: bash
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$GITHUB_HEAD_REF" =~ ^(dev|main)$ ]]; then
+            echo "::error::영구 브랜치를 PR 출발점으로 사용할 수 없습니다."
+            exit 1
+          fi
+          if [[ "$GITHUB_BASE_REF" == main ]]; then
+            if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" || ! "$GITHUB_HEAD_REF" =~ ^release/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::main에는 이 저장소의 release/vX.Y.Z 브랜치만 병합합니다."
+              exit 1
+            fi
+            if [[ "$PR_TITLE" != "Release ${GITHUB_HEAD_REF#release/}" ]]; then
+              echo "::error::PR 제목을 브랜치 버전에 맞춰 Release vX.Y.Z 형식으로 작성하세요."
+              exit 1
+            fi
+          fi

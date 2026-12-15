@@ -156,6 +156,8 @@ class RedisConfigService:
         # 1. Redis에서 조회
         try:
             prefix = await redis_client.get(cache_key) if cache_key else None
+            if isinstance(prefix, bytes):
+                prefix = prefix.decode("utf-8")
             if prefix:
                 return prefix
         except Exception as e:
