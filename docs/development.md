@@ -12,7 +12,7 @@
 | 대상 | 자동 검사 |
 | --- | --- |
 | 작업 브랜치 push | PR을 열기 전에는 실행하지 않음 |
-| `dev`, `main` 대상 PR 전체 | `policy`가 출발 브랜치와 릴리스 제목을 확인하고 `dependencies`가 GitHub 의존성 그래프에서 새로 발견된 취약 의존성을 검사함 |
+| `dev`, `main` 대상 PR 전체 | `policy`가 출발 브랜치와 릴리스 제목을 확인하고 `dependencies`가 pip-audit으로 Python 의존성의 신규 취약점을 검사함 |
 | 모든 PR과 코드가 바뀐 두 브랜치의 push | `security`가 기준 커밋 이후 들어온 커밋을 Gitleaks로 검사함. 검출값은 가림 |
 | 코드 또는 설정이 바뀐 PR과 병합 후 push | `test`가 lint, UTF-8, Pyright, PostgreSQL과 Chromium을 포함한 pytest, 오버레이 JS 테스트를 실행함 |
 | Markdown 또는 `docs/`만 변경 | PR에서 정책·의존성·비밀값 검사와 `ci-required`는 실행함. 전체 테스트와 병합 후 자동 배포는 생략함 |
@@ -21,7 +21,7 @@
 
 GitHub의 `Protect main and dev` 규칙에서 `Require status checks to pass`를 켜고 GitHub Actions의 `ci-required`만 필수 검사로 지정한다. 첫 PR에서 검사 이름과 결과를 먼저 확인한다. `test`는 문서 전용 변경에서 생략된다. 영구 브랜치 삭제와 강제 push 제한, PR 의무화를 유지한다.
 
-의존성 검사는 PR에서 새로 유입된 알려진 취약점을 낮음 등급부터 차단한다. 기존 의존성 전체의 감사나 과거 비밀값 폐기를 대신하지 않는다. 비밀값이 검출되면 공개 PR에 원문을 올리지 않고 발급처에서 폐기·교체 여부를 확인한다. PR 중간 커밋도 검사하므로 최종 파일에서 값만 지워서는 해결되지 않는다.
+의존성 검사는 기준 커밋과 병합 결과의 `requirements.txt`, `requirements-test.txt`를 각각 해석해 전이 의존성까지 검사한다. 패키지와 취약점 ID의 조합이 새로 추가되거나 검사에 실패하면 병합을 막는다. 기존 취약점은 별도로 추적한다. 버전을 고정하지 않은 패키지는 검사 시점의 의존성 해석 결과를 사용한다. 비밀값이 검출되면 공개 PR에 원문을 올리지 않고 발급처에서 폐기·교체 여부를 확인한다. PR 중간 커밋도 검사하므로 최종 파일에서 값만 지워서는 해결되지 않는다.
 
 Dependabot은 매주 Python과 GitHub Actions 업데이트를 생태계별로 묶어 `dev`에 제안한다. 호환성, 보안 영향, 의존성 충돌을 검토한다. 여러 PR을 통합할 경우 최신 `dev`에서 `deps/<주제>`를 만들고 검토한 변경만 포함한다. 병합 뒤 실제 반영된 항목만 중복 정리한다.
 
