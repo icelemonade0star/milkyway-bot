@@ -2,17 +2,82 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [dev, main]
     paths-ignore:
-      - 'README.md'
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
-    branches: [ main ]
-    paths-ignore:
-      - 'README.md'
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  policy:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/pr-policy.yml
+
+  dependencies:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+      - name: Compare Python vulnerability reports
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python -m pip install pip-audit==2.10.1
+          bash scripts/audit_dependencies.sh "$BASE_SHA"
+
+  security:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check changed files and scan incoming commits
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git rev-parse --verify "$BASE_SHA^{commit}" > /dev/null
+          docs_only=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if git diff --no-renames --quiet "$BASE_SHA" HEAD -- . ':(exclude,glob)**/*.md' ':(exclude)docs/**'; then
+              docs_only=true
+            else
+              status=$?
+              [[ "$status" == 1 ]] || exit "$status"
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          docker run --rm --network none -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact=100 \
+            --log-opts="$BASE_SHA..HEAD"
+
+  test:
+    needs: security
+    if: needs.security.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -31,12 +96,18 @@ jobs:
       TEST_POSTGRES_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/milkyway_test
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v6
       with:
         python-version-file: .python-version
+        cache: pip
+        cache-dependency-path: |
+          requirements.txt
+          requirements-test.txt
 
     - name: Install dependencies
       run: |
@@ -60,6 +131,8 @@ jobs:
         app/features/chat/handling/events.py app/features/guide/router.py
         app/features/drawing_donation app/lifespan.py app/main.py
         app/features/chat/clients/chat_client.py app/features/chat_overlay/chzzk_raw_client.py
+        app/features/chat_overlay/overlay_manager.py app/features/chat_overlay/router.py
+        app/redis/redis_service.py
         tests/test_*.py tests/conftest.py scripts/probe_chzzk_raw_chat.py
 
     - name: Run tests
@@ -67,3 +140,29 @@ jobs:
 
     - name: Run overlay JavaScript tests
       run: node --test tests/overlay_runtime.test.js
+
+  ci-required:
+    if: always()
+    needs: [policy, dependencies, security, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every applicable check
+        shell: bash
+        env:
+          POLICY: ${{ needs.policy.result }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+          SECURITY: ${{ needs.security.result }}
+          DOCS_ONLY: ${{ needs.security.outputs.docs_only }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          [[ "$SECURITY" == success ]]
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$POLICY" == success && "$DEPENDENCIES" == success ]]
+            if [[ "$DOCS_ONLY" == true ]]; then
+              [[ "$TEST" == skipped ]]
+              exit 0
+            fi
+          fi
+          [[ "$DOCS_ONLY" == false && "$TEST" == success ]]
