@@ -122,7 +122,7 @@ class AuthService:
             await self.db.commit()
         except Exception as e:
             await self.db.rollback()
-            logger.error("플랫폼 인증 정보 저장 실패: %s", e)
+            logger.error("플랫폼 인증 정보 저장 실패: %s", type(e).__name__)
             raise HTTPException(status_code=500, detail="DB 저장 중 오류가 발생했습니다.")
 
         _invalidate_redis_channel_key(platform, platform_auth.channel_id)
@@ -213,7 +213,7 @@ class AuthService:
         new_expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
         if not new_access_token:
-            logger.warning("토큰 갱신 실패: accessToken 없음, data=%s", data)
+            logger.warning("토큰 갱신 실패: accessToken 없음")
             return None
 
         # 3. DB 업데이트 (여기에 UPDATE 쿼리가 필요합니다)

@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import time
+import random
 from app.platforms.chzzk.chat import ChzzkSessions
 from app.platforms.constants import PLATFORM_CHZZK
 
@@ -12,6 +14,7 @@ class SessionManager:
         self.active_sessions = {}  # {channel_id: platform chat session instance}
         # 동시 생성 방지를 위한 락 (channel_id별로 관리)
         self._locks = {}
+        self.pending_retries: dict[str, tuple[float, int]] = {}
 
     def add_session(self, channel_id, session):
         self.active_sessions[channel_id] = session
@@ -42,14 +45,22 @@ class SessionManager:
             for i, res in enumerate(results):
                 if isinstance(res, Exception):
                     # 어떤 채널(ID)에서 에러가 났는지 로그에 남김
-                    logger.error(f"❌ 세션 복구 실패: {res}")
+                    logger.error("세션 복구 실패: %s", type(res).__name__)
             logger.info(f"✅ {len(results)}개의 세션 복구 시도 완료")
 
     def get_existing_session(self, channel_id: str):
         """이미 생성된 세션만 반환합니다. 없으면 None."""
         return self.active_sessions.get(channel_id)
 
-    async def get_or_create_session(self, channel_id: str, force_recreate: bool = False):
+    async def retry_pending(self):
+        for channel_id, (when, _) in list(self.pending_retries.items()):
+            if when <= time.monotonic():
+                try:
+                    await self.get_or_create_session(channel_id, retry=True)
+                except Exception as exc:
+                    logger.warning("세션 재시도 실패: %s", type(exc).__name__)
+
+    async def get_or_create_session(self, channel_id: str, force_recreate: bool = False, *, retry: bool = False):
         """
         세션을 반환합니다. 없으면 새로 생성하고 초기화(연결)까지 마칩니다.
         """
@@ -59,6 +70,8 @@ class SessionManager:
 
         # 락을 사용하여 중복 생성 방지 (Critical Section)
         async with self._locks[channel_id]:
+            if retry and channel_id not in self.pending_retries:
+                return None, False
             existing_session = self.active_sessions.get(channel_id)
             if existing_session and not force_recreate:
                 return existing_session, False
@@ -72,8 +85,6 @@ class SessionManager:
             # 새 세션의 채팅 구독이 확인되기 전까지는 기존 세션을 건드리지 않는다.
             # (force_recreate로 기존 세션이 있던 경우) 여기서 실패하면 기존 세션이
             # active_sessions에 그대로 남아있으므로, 워치독이 다음 주기에 다시 감지해 재시도한다.
-            # 단, 채널이 원래 active_sessions에 없던 최초 생성 실패의 경우는 워치독이
-            # active_sessions만 순회하기 때문에 대상에 안 잡히고, 자동 재시도되지 않는다.
             try:
                 await new_session.create_session()
 
@@ -85,19 +96,24 @@ class SessionManager:
 
                 if not await new_session.subscribe_chat():
                     raise Exception("채팅 구독에 실패했습니다.")
-            except Exception:
+            except (Exception, asyncio.CancelledError):
+                if not existing_session and new_session.access_token:
+                    _, previous = self.pending_retries.get(channel_id, (0, 30))
+                    delay = min(previous * 2, 3600)
+                    self.pending_retries[channel_id] = (time.monotonic() + random.uniform(delay * 0.8, delay), delay)
                 # 생성 도중 실패한 새 세션의 소켓이 열려있으면 정리(연결 누수 방지)
                 # 정리 자체가 실패해도 원래 예외가 가려지지 않도록 별도로 삼킨다
                 if new_session.socket_client:
                     try:
                         await new_session.socket_client.disconnect()
                     except Exception as cleanup_error:
-                        logger.warning(f"⚠️ [{channel_id}] 실패한 세션 정리 중 오류(무시): {cleanup_error}")
+                        logger.warning("실패한 세션 정리 오류: %s", type(cleanup_error).__name__)
                 raise
 
             # 새 세션을 먼저 등록해, 이후 기존 세션 종료가 실패하더라도
             # 채널이 active_sessions에서 사라지지 않도록 한다(워치독 추적 대상 유지).
             self.active_sessions[channel_id] = new_session
+            self.pending_retries.pop(channel_id, None)
 
             # 기존 세션 종료는 별도로 시도하고, 실패해도 새 세션 등록은 되돌리지 않는다.
             if existing_session and existing_session.socket_client:
@@ -115,6 +131,7 @@ class SessionManager:
 
     async def _disconnect_session(self, channel_id: str):
         """락을 보유한 상태에서 호출하는 내부용 세션 제거. _locks는 건드리지 않음."""
+        self.pending_retries.pop(channel_id, None)
         session = self.active_sessions.pop(channel_id, None)
         if session and session.socket_client:
             await session.socket_client.disconnect()
@@ -128,7 +145,8 @@ class SessionManager:
 
     async def close_all(self):
         """서버 종료 시 모든 세션 안전하게 닫기"""
-        for session in self.active_sessions.values():
+        self.pending_retries.clear()
+        for session in list(self.active_sessions.values()):
             if session.socket_client:
                 await session.socket_client.disconnect()
         self.active_sessions.clear()

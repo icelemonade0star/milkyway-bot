@@ -80,7 +80,7 @@ async def callback_auth(
         return response
 
     inserted_data = await auth_service.save_default_platform_auth(platform_auth)
-    background_tasks.add_task(session_manager.get_or_create_session, channel_id)
+    background_tasks.add_task(session_manager.get_or_create_session, channel_id, force_recreate=True)
 
     channel_name = getattr(inserted_data, "channel_name", platform_auth.channel_name)
     return templates.TemplateResponse(

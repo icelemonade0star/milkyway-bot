@@ -352,6 +352,84 @@ def test_reconnect_resubscribes_all_events_with_new_key(monkeypatch):
     asyncio.run(run())
 
 
+def test_refresh_reuses_new_credentials_for_concurrent_401(monkeypatch):
+    from app.platforms.chzzk import auth
+
+    async def run():
+        record = NS(access_token="expired", refresh_token="test-refresh")
+        service = MagicMock()
+        service.get_auth_token_by_id = AsyncMock(return_value=record)
+
+        async def update(platform, channel_id, data):
+            record.access_token = data["accessToken"]
+            return record.access_token
+
+        service.update_auth_token = AsyncMock(side_effect=update)
+        provider = auth.ChzzkAuthProvider(service)
+        async def exchange(*args, **kwargs):
+            # 갱신 중 다른 요청이 같은 이전 토큰으로 들어오는 상황을 재현한다.
+            await asyncio.sleep(0)
+            return httpx.Response(200, json={"content": {"accessToken": "fresh"}})
+
+        post = AsyncMock(side_effect=exchange)
+        monkeypatch.setattr(auth._http_client, "post", post)
+        results = await asyncio.gather(*(provider.refresh_access_token("channel", rejected_token="expired") for _ in range(2)))
+        assert results == [("fresh", None), ("fresh", None)]
+        post.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+def test_session_counts_require_admin_and_exclude_disconnected(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.features.chat import router
+
+    app = FastAPI()
+    app.include_router(router.chat_router)
+    monkeypatch.setattr(chat.config, "ADMIN_TOKEN", "test-admin")
+    manager = session_manager.SessionManager()
+    monkeypatch.setattr(router, "session_manager", manager)
+    for key, connected in [("one", True), ("two", False)]:
+        manager.add_session(key, NS(socket_client=NS(socketio=NS(connected=connected), subscribed_events={"CHAT"})))
+    manager.pending_retries["three"] = (100, 60)
+    with TestClient(app) as client:
+        assert client.get("/chat/active-sessions").status_code in (401, 403)
+        result = client.get("/chat/active-sessions", headers={"X-Admin-Token": "test-admin"})
+        assert result.json() == {
+            "count": 2, "channels": ["one", "two"], "connected": 1, "pending": 1,
+            "subscribed": {"CHAT": 1, "DONATION": 0, "SUBSCRIPTION": 0},
+        }
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_user_socket_auth_retries_only_401_once(monkeypatch, status):
+    async def run():
+        session = make_session()
+        session.socket_url = "stale"
+        attempts = []
+
+        async def refresh():
+            session.access_token = "renewed"
+            return True
+
+        def respond(request):
+            assert request.url.path == "/open/v1/sessions/auth"
+            assert "Client-Id" not in request.headers and "Client-Secret" not in request.headers
+            attempts.append(request.headers["Authorization"])
+            return httpx.Response(status)
+
+        session._refresh_token = AsyncMock(side_effect=refresh)
+        async with httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(respond)) as http:
+            monkeypatch.setattr(chat, "_client", http)
+            await session.create_socket_url()
+        assert session.socket_url is None
+        assert attempts == ["Bearer test-access-token"] + (["Bearer renewed"] if status == 401 else [])
+        assert session._refresh_token.await_count == int(status == 401)
+
+    asyncio.run(run())
+
+
 def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monkeypatch):
     async def run():
         sio = socketio.AsyncServer(async_mode="aiohttp")
@@ -372,6 +450,11 @@ def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monk
             await sio._emit_internal(sid, "SYSTEM", json.dumps(system("subscribed", event)), namespace="/")
             return web.json_response({})
 
+        async def issue_url(request):
+            assert request.headers["Authorization"] == "Bearer test-access-token"
+            return web.json_response({"content": {"url": url}})
+
+        server.router.add_get("/open/v1/sessions/auth", issue_url)
         server.router.add_post("/open/v1/sessions/events/subscribe/{event}", subscribe)
         runner = web.AppRunner(server)
         await runner.setup()
@@ -383,9 +466,6 @@ def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monk
         url = f"http://127.0.0.1:{port}"
         session = chat.ChzzkSessions("channel")
         session.access_token, session.channel_name = "test-access-token", "name"
-        async def socket_url():
-            session.socket_url = url
-        session.create_socket_url = AsyncMock(side_effect=socket_url)
         manager = session_manager.SessionManager()
         monkeypatch.setattr(session_manager, "ChzzkSessions", lambda channel: session)
         received = asyncio.Event()
@@ -428,7 +508,7 @@ def test_local_socketio_connection_receives_chat_before_and_after_reconnect(monk
 @pytest.mark.parametrize("chat_ok", [True, False])
 @pytest.mark.parametrize("force_recreate", [False, True])
 def test_manager_keeps_chat_when_optional_permissions_are_missing(monkeypatch, chat_ok, force_recreate):
-    session = NS(create_session=AsyncMock(), session_key="key", socket_url="url",
+    session = NS(create_session=AsyncMock(), session_key="key", socket_url="url", access_token="token",
                  socket_client=NS(disconnect=AsyncMock()),
                  subscribe_chat=AsyncMock(return_value=chat_ok),
                  subscribe_events=AsyncMock(return_value={"CHAT": chat_ok, "DONATION": False, "SUBSCRIPTION": False}))
@@ -450,10 +530,43 @@ def test_manager_keeps_chat_when_optional_permissions_are_missing(monkeypatch, c
         session.socket_client.disconnect.assert_awaited_once()
 
 
+@pytest.mark.parametrize("cancel", [True, False])
+def test_failed_start_backoff_and_manual_close(monkeypatch, cancel):
+    async def run():
+        manager = session_manager.SessionManager()
+        session = NS(create_session=AsyncMock(), access_token="token", socket_url=None, session_key="key",
+                     socket_client=None, subscribe_chat=AsyncMock(return_value=True), subscribe_events=AsyncMock())
+        monkeypatch.setattr(session_manager, "ChzzkSessions", lambda channel: session)
+        clock = NS(monotonic=Mock(return_value=0))
+        monkeypatch.setattr(session_manager, "time", clock)
+        monkeypatch.setattr(session_watchdog, "session_manager", manager)
+        watchdog = session_watchdog.SessionWatchdog()
+        with pytest.raises(Exception, match="URL"):
+            await manager.get_or_create_session("channel")
+        await watchdog.check_once()
+        session.create_session.assert_awaited_once()
+        clock.monotonic.return_value = 61
+        await watchdog.check_once()
+        assert session.create_session.await_count == 2
+        clock.monotonic.return_value = 122
+        await watchdog.check_once()
+        assert session.create_session.await_count == 2
+        if cancel:
+            await manager.remove_session("channel")
+        session.socket_url = "url"
+        session.socket_client = NS(socketio=NS(connected=True))
+        clock.monotonic.return_value = 182
+        await watchdog.check_once()
+        assert manager.active_sessions == ({} if cancel else {"channel": session})
+        assert not manager.pending_retries
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("connected", [True, False])
 def test_watchdog_repairs_subscriptions_or_recreates_disconnected_session(monkeypatch, connected):
     session = NS(socket_client=NS(socketio=NS(connected=connected)), subscribe_events=AsyncMock())
-    manager = NS(active_sessions={"channel": session}, get_or_create_session=AsyncMock())
+    manager = NS(active_sessions={"channel": session}, get_or_create_session=AsyncMock(), retry_pending=AsyncMock())
     monkeypatch.setattr(session_watchdog, "session_manager", manager)
     asyncio.run(session_watchdog.SessionWatchdog().check_once())
     if connected:
