@@ -15,13 +15,11 @@ logger = get_logger("ChzzkSessions")
 # base_url은 모든 인스턴스가 동일한 config.OPENAPI_BASE를 사용하므로 공유 가능
 _client = httpx.AsyncClient(base_url=config.OPENAPI_BASE, timeout=10.0)
 
+
 class ChzzkSessions:
     platform = PLATFORM_CHZZK
 
     def __init__(self, channel_id: str):
-        self.client_id = config.CLIENT_ID
-        self.client_secret = config.CLIENT_SECRET
-
         self.channel_id = channel_id
         self.channel_name = None
         self.access_token = None
@@ -45,7 +43,7 @@ class ChzzkSessions:
             auth_service = AuthService(db)
             auth_data = await auth_service.get_auth_token_by_id(self.platform, self.channel_id)
 
-            if not auth_data:
+            if not auth_data or not auth_data.access_token:
                 raise Exception(f"토큰을 찾을 수 없습니다: {self.channel_id}")
 
             # DB에서 꺼내온 토큰을 그대로 메모리에 적재 (만료 여부는 API 호출 시 401 에러로 판단)
@@ -69,7 +67,7 @@ class ChzzkSessions:
         async with factory() as db:
             auth_service = AuthService(db)
             chzzk_auth = ChzzkAuthProvider(auth_service)
-            new_token, status_code = await chzzk_auth.refresh_access_token(self.channel_id)
+            new_token, status_code = await chzzk_auth.refresh_access_token(self.channel_id, rejected_token=self.access_token)
 
         if new_token:
             self.access_token = new_token
@@ -78,52 +76,38 @@ class ChzzkSessions:
 
         logger.error(f"❌ [{self.channel_id}] 토큰 갱신 실패 (status={status_code})")
 
-        # 401/400 → 리프레시 토큰 만료로 확정 판단, DB에서 삭제
-        # 5xx/네트워크 오류(None) → 일시 장애 가능성, 삭제하지 않음
-        if status_code in (400, 401):
-            logger.warning(f"🗑️ [{self.channel_id}] 인증 오류({status_code}) 확인. DB에서 인증 정보를 삭제합니다.")
-            async with factory() as db:
-                auth_service = AuthService(db)
-                await auth_service.delete_auth_token(self.platform, self.channel_id)
-
         return False
 
-    async def create_socket_url(self):
-        # 세션 발급을 위한 치지직 API 주소
-        url = '/open/v1/sessions/auth/client'
-
-        # 내 앱의 ID랑 비밀키로 인증 헤더 구성
-        headers = {
-            'Client-Id': f'{self.client_id}',
-            'Client-Secret': f'{self.client_secret}',
-            'Content-Type': 'application/json'
-        }
-        
-        # 서버에 세션 생성 url 요청
-        response = await _client.get(url, headers=headers)
-        
-        if response.status_code == 200:
-            logger.debug(f"URL 응답 정상: {response.json()}")
-            data = response.json()
-            
-            # 응답 데이터에서 실제 소켓 서버 주소만 추출
-            socket_url = data.get('content', {}).get('url')
-            self.socket_url = socket_url
-        else:
-            # 실패하면 에러 코드 찍고 끝냄
-            logger.error(f"오류: {response.status_code} - {response.text}")
-            self.socket_url = None
-        
-    async def create_session(self):
-
-        # 채널 이름 등 정보를 얻기 위해 인증 정보 확인 (소켓 연결 전 필수)
+    async def _user_request(self, method: str, uri: str, **kwargs) -> httpx.Response:
         await self._ensure_auth()
+        token = self.access_token
+        if not token:
+            raise RuntimeError("채널 인증 정보가 없습니다.")
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        response = await _client.request(method, uri, headers=headers, **kwargs)
+        if response.status_code != 401:
+            return response
+        if self.access_token == token and not await self._refresh_token():
+            return response
+        headers["Authorization"] = f"Bearer {self.access_token}"
+        return await _client.request(method, uri, headers=headers, **kwargs)
 
-        # 소켓 URL이 없으면 새로 생성
+    async def create_socket_url(self):
+        self.socket_url = None
+        response = await self._user_request("GET", "/open/v1/sessions/auth")
+        if response.status_code != 200:
+            logger.warning("치지직 사용자 세션 발급 실패: HTTP %s", response.status_code)
+            return
+        data = response.json()
+        content = data.get("content") if isinstance(data, dict) else None
+        url = content.get("url") if isinstance(content, dict) else None
+        if isinstance(url, str) and url.strip():
+            self.socket_url = url
+
+    async def create_session(self):
+        await self.create_socket_url()
         if not self.socket_url:
-            await self.create_socket_url()
-
-        if not self.socket_url: return
+            return
 
         # 세션 키 수신을 대기할 Future 객체 생성
         session_key_future = asyncio.Future()
@@ -140,7 +124,7 @@ class ChzzkSessions:
         try:
             # Future가 완료될 때까지 최대 5초 대기 (Polling 제거)
             self.session_key = await asyncio.wait_for(session_key_future, timeout=5.0)
-            logger.info(f"✨ 세션 키 확인 완료: {self.session_key}")
+            logger.info("세션 키 확인 완료")
             return self.session_key
         except asyncio.TimeoutError:
             logger.warning("⚠️ 세션 키 확인 실패: 타임아웃")
@@ -167,23 +151,15 @@ class ChzzkSessions:
         if event in client.subscribed_events:
             return True
 
-        await self._ensure_auth()
-        headers = {
-            'Authorization': f'Bearer {self.access_token}',
-            'Content-Type': 'application/json'
-        }
         session_key = self.session_key
         params = {"sessionKey": session_key}
         uri = f"/open/v1/sessions/events/subscribe/{event.lower()}"
         client.prepare_subscription(event)
 
         try:
-            response = await _client.post(uri, headers=headers, params=params)
-            if response.status_code == 401 and await self._refresh_token():
-                headers['Authorization'] = f'Bearer {self.access_token}'
-                response = await _client.post(uri, headers=headers, params=params)
+            response = await self._user_request("POST", uri, params=params)
         except httpx.HTTPError as exc:
-            logger.warning("[%s] 이벤트 구독 요청 오류: eventType=%s, 오류=%s", self.channel_id, event, exc)
+            logger.warning("[%s] 이벤트 구독 요청 오류: eventType=%s, 오류=%s", self.channel_id, event, type(exc).__name__)
             return False
 
         if self.session_key != session_key or client.session_key != session_key:
@@ -212,7 +188,7 @@ class ChzzkSessions:
                 try:
                     results[event] = await self._subscribe_event(event)
                 except Exception as exc:
-                    logger.warning("[%s] 이벤트 구독 처리 오류: eventType=%s, 오류=%s", self.channel_id, event, exc)
+                    logger.warning("[%s] 이벤트 구독 처리 오류: eventType=%s, 오류=%s", self.channel_id, event, type(exc).__name__)
                     results[event] = False
             return results
 
@@ -226,41 +202,18 @@ class ChzzkSessions:
         if not message:
             return False
 
-        await self._ensure_auth()
-
-        headers = {
-            'Authorization': f'Bearer {self.access_token}',
-            'Content-Type': 'application/json',
-        }
-
-        uri = "/open/v1/chats/notice"
-        response = await _client.post(uri, headers=headers, json={"message": message})
-
-        if response.status_code == 401:
-            if await self._refresh_token():
-                headers['Authorization'] = f'Bearer {self.access_token}'
-                response = await _client.post(uri, headers=headers, json={"message": message})
-
+        response = await self._user_request("POST", "/open/v1/chats/notice", json={"message": message})
         if response.status_code == 200:
-            logger.info(f"✅ [{self.channel_id}] 채팅 공지 등록 성공: {message}")
+            logger.info(f"✅ [{self.channel_id}] 채팅 공지 등록 성공")
             return True
         else:
-            logger.error(f"❌ [{self.channel_id}] 채팅 공지 등록 실패: {response.status_code} - {response.text}")
+            logger.error(f"❌ [{self.channel_id}] 채팅 공지 등록 실패: {response.status_code}")
             return False
 
     async def send_chat(self, message: str):
         message = message.strip()
         if not message:
             return False
-
-        # 토큰 확인
-        await self._ensure_auth()
-        
-        # 인증 토큰이랑 데이터 형식을 헤더에 담기
-        headers = {
-            'Authorization': f'Bearer {self.access_token}',
-            'Content-Type': 'application/json', 
-        }
 
         # 파이프(|)로 구분된 메시지 처리 (랜덤 발송)
         if '|' in message:
@@ -289,18 +242,11 @@ class ChzzkSessions:
             if config.CHAT_DELAY > 0:
                 await asyncio.sleep(config.CHAT_DELAY)
 
-            response = await _client.post(uri, headers=headers, json=data)
-
-            # 401 Unauthorized 발생 시 토큰 갱신 후 재시도
-            if response.status_code == 401:
-                if await self._refresh_token():
-                    headers['Authorization'] = f'Bearer {self.access_token}'
-                    response = await _client.post(uri, headers=headers, json=data)
-            
+            response = await self._user_request("POST", uri, json=data)
             if response.status_code == 200:
-                logger.info(f"✅ 채팅 전송 성공: {chunk}")
+                logger.info("채팅 전송 성공")
             else:
-                logger.error(f"❌ 채팅 전송 실패: {response.status_code} - {response.text}")
+                logger.error(f"❌ 채팅 전송 실패: {response.status_code}")
                 success_all = False
                 
         return success_all

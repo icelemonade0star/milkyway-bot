@@ -1,4 +1,7 @@
+import asyncio
+import logging
 import secrets
+from weakref import WeakValueDictionary
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -9,6 +12,8 @@ from app.features.auth.service import AuthService
 from app.platforms.base import PlatformIdentity, TokenBundle
 from app.platforms.constants import PLATFORM_CHZZK
 
+logger = logging.getLogger(__name__)
+_refresh_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _http_client = httpx.AsyncClient(timeout=10.0)
 
 
@@ -69,7 +74,7 @@ class ChzzkAuthProvider:
                 json=data,
             )
         except Exception as e:
-            print(f"Token Error: {str(e)}")
+            logger.warning("토큰 발급 오류: %s", type(e).__name__)
             return None
 
         if response.status_code != 200:
@@ -108,11 +113,11 @@ class ChzzkAuthProvider:
         try:
             response = await _http_client.get(self.chzzk_user_info_url, headers=headers)
         except Exception as e:
-            print(f"User info Error: {str(e)}")
+            logger.warning("채널 조회 오류: %s", type(e).__name__)
             return None
 
         if response.status_code != 200:
-            print(f"User info failed: {response.status_code} - {response.text}")
+            logger.warning("채널 조회 실패: HTTP %s", response.status_code)
             return None
 
         res_json = response.json()
@@ -143,10 +148,17 @@ class ChzzkAuthProvider:
             }
         }
 
-    async def refresh_access_token(self, channel_id: str):
+    async def refresh_access_token(self, channel_id: str, *, rejected_token: str | None = None):
+        # 세션 재생성과 채팅 전송이 동시에 401을 받아도 갱신 토큰은 한 번만 사용한다.
+        async with _refresh_locks.setdefault(channel_id, asyncio.Lock()):
+            return await self._refresh_locked(channel_id, rejected_token)
+
+    async def _refresh_locked(self, channel_id: str, rejected_token: str | None):
         auth_data = await self.auth_service.get_auth_token_by_id(self.platform, channel_id)
+        if rejected_token and auth_data and auth_data.access_token and auth_data.access_token != rejected_token:
+            return auth_data.access_token, None
         if not auth_data or not auth_data.refresh_token:
-            print(f"Token refresh unavailable: {channel_id} has no refresh token.")
+            logger.warning("갱신 토큰 없음")
             return None, None
 
         data = {
@@ -159,7 +171,7 @@ class ChzzkAuthProvider:
         try:
             resp = await _http_client.post(self.chzzk_token_url, json=data)
         except Exception as e:
-            print(f"Token refresh network error: {str(e)}")
+            logger.warning("토큰 갱신 오류: %s", type(e).__name__)
             return None, None
 
         if resp.status_code == 200:
@@ -167,7 +179,7 @@ class ChzzkAuthProvider:
             token = await self.auth_service.update_auth_token(self.platform, channel_id, res_json["content"])
             return token, None
 
-        print(f"Token refresh failed: {resp.status_code} - {resp.text}")
+        logger.warning("토큰 갱신 실패: HTTP %s", resp.status_code)
         return None, resp.status_code
 
 

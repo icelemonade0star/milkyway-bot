@@ -34,6 +34,7 @@ class SessionWatchdog:
         self._stopped.set()
 
     async def check_once(self):
+        await session_manager.retry_pending()
         for channel_id, session in list(session_manager.active_sessions.items()):
             socket_client = session.socket_client
             connected = bool(socket_client and socket_client.socketio.connected)
@@ -49,4 +50,4 @@ class SessionWatchdog:
                 await session_manager.get_or_create_session(channel_id, force_recreate=True)
                 logger.info("✅ [%s] 세션 자동 재생성 완료", channel_id)
             except Exception as e:
-                logger.error("❌ [%s] 세션 자동 재생성 실패: %s", channel_id, e)
+                logger.error("❌ [%s] 세션 자동 재생성 실패: %s", channel_id, type(e).__name__)

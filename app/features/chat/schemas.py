@@ -15,6 +15,9 @@ class SessionCreateResponse(BaseModel):
 class ActiveSessionsResponse(BaseModel):
     count: int
     channels: list[str]
+    connected: int
+    subscribed: dict[str, int]
+    pending: int
 
 
 class MessageResponse(BaseModel):
