@@ -59,22 +59,20 @@ def _json_object(value) -> dict:
 
 
 class ChzzkRawChatClient:
-    def __init__(self, platform_channel_id: str):
+    def __init__(self, platform_channel_id: str, http: httpx.AsyncClient | None = None):
         self.platform_channel_id = platform_channel_id
-        self._http = httpx.AsyncClient(
-            timeout=10.0,
-            headers={
-                "User-Agent": _USER_AGENT,
-                "Origin": "https://chzzk.naver.com",
-                "Referer": f"https://chzzk.naver.com/live/{platform_channel_id}",
-            },
-        )
+        self._owns_http = http is None
+        self._http = http if http is not None else httpx.AsyncClient(timeout=10.0)
         self._pending: asyncio.Queue = asyncio.Queue(maxsize=_OVERLAY_QUEUE_MAX)
 
     async def _get_chat_channel_id(self) -> str | None:
         url = _LIVE_DETAIL_URL.format(channel_id=self.platform_channel_id)
         try:
-            resp = await self._http.get(url)
+            resp = await self._http.get(url, headers={
+                "User-Agent": _USER_AGENT,
+                "Origin": "https://chzzk.naver.com",
+                "Referer": f"https://chzzk.naver.com/live/{self.platform_channel_id}",
+            })
             if resp.status_code == 200:
                 content = resp.json().get("content") or {}
                 return content.get("chatChannelId") or None
@@ -130,7 +128,8 @@ class ChzzkRawChatClient:
                 await broadcast_task
             except asyncio.CancelledError:
                 pass
-            await self._http.aclose()
+            if self._owns_http:
+                await self._http.aclose()
 
     async def _broadcast_loop(self):
         while True:

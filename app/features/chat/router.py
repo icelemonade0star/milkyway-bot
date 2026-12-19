@@ -12,7 +12,13 @@ from app.features.chat.schemas import (
 chat_router = APIRouter(prefix="/chat", tags=["chat"])
 
 
-@chat_router.get("/send", response_model=ChatSendResponse, dependencies=[Depends(verify_admin_token)])
+@chat_router.get(
+    "/send",
+    summary="채팅 메시지 전송",
+    description="활성 세션이 있는 치지직 채널의 채팅창에 메시지를 보냅니다.",
+    response_model=ChatSendResponse,
+    dependencies=[Depends(verify_admin_token)],
+)
 async def send_message(
     channel_id: str,
     message: str
@@ -28,7 +34,13 @@ async def send_message(
     return {"status": "success", "message": "채팅 전송에 성공했습니다."}
 
 
-@chat_router.get("/create/session", response_model=SessionCreateResponse, dependencies=[Depends(verify_admin_token)])
+@chat_router.get(
+    "/create/session",
+    summary="채팅 세션 연결",
+    description="지정한 치지직 채널의 채팅을 구독합니다. 이미 연결되어 있으면 기존 세션을 사용합니다.",
+    response_model=SessionCreateResponse,
+    dependencies=[Depends(verify_admin_token)],
+)
 async def create_session(
     channel_id: str
 ):
@@ -48,7 +60,13 @@ async def create_session(
     }
 
 
-@chat_router.get("/create/session/force", response_model=SessionCreateResponse, dependencies=[Depends(verify_admin_token)])
+@chat_router.get(
+    "/create/session/force",
+    summary="채팅 세션 다시 연결",
+    description="기존 세션을 종료하고 지정한 채널의 채팅을 다시 구독합니다.",
+    response_model=SessionCreateResponse,
+    dependencies=[Depends(verify_admin_token)],
+)
 async def force_create_session(
     channel_id: str
 ):
@@ -61,7 +79,12 @@ async def force_create_session(
     }
 
 
-@chat_router.get("/active-sessions", response_model=ActiveSessionsResponse)
+@chat_router.get(
+    "/active-sessions",
+    summary="활성 채팅 세션 목록 조회",
+    description="현재 봇이 연결된 채팅 세션 수와 치지직 채널 ID를 조회합니다.",
+    response_model=ActiveSessionsResponse,
+)
 async def get_active_sessions():
     return {
         "count": len(session_manager.active_sessions),
@@ -69,7 +92,12 @@ async def get_active_sessions():
     }
 
 
-@chat_router.get("/close/session", response_model=MessageResponse, dependencies=[Depends(verify_admin_token)])
+@chat_router.get(
+    "/close/session",
+    summary="채팅 세션 연결 해제",
+    response_model=MessageResponse,
+    dependencies=[Depends(verify_admin_token)],
+)
 async def close_session(channel_id: str):
     session = session_manager.get_existing_session(channel_id)
     if not session:

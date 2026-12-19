@@ -5,6 +5,7 @@ import logging
 import re
 import json
 from dataclasses import dataclass
+from time import monotonic
 from typing import Awaitable, cast
 
 from app.core.database import get_session_factory
@@ -35,13 +36,31 @@ class RedisChannelKey:
 
 
 _CHANNEL_KEY_CACHE_MAX = 1000
+_SETTINGS_TTL = 5.0
+
+
+@dataclass
+class _ChatSettings:
+    expires_at: float
+    prefix: str | None = None
+    greetings: dict[str, str] | None = None
 
 
 class RedisConfigService:
     _channel_key_cache: dict[tuple[str, str], RedisChannelKey] = {}
 
-    def __init__(self):
-        pass
+    _settings: dict[RedisChannelKey, _ChatSettings] = {}
+
+    @classmethod
+    def _local_settings(cls, channel: RedisChannelKey) -> _ChatSettings:
+        now = monotonic()
+        entry = cls._settings.get(channel)
+        if entry is None or entry.expires_at <= now:
+            if entry is None and len(cls._settings) >= _CHANNEL_KEY_CACHE_MAX:
+                cls._settings.pop(next(iter(cls._settings)))
+            entry = _ChatSettings(now + _SETTINGS_TTL)
+            cls._settings[channel] = entry
+        return entry
 
     @classmethod
     def _cache_channel_key(cls, key: tuple[str, str], value: RedisChannelKey):
@@ -74,7 +93,9 @@ class RedisConfigService:
 
     @classmethod
     def invalidate_channel_key(cls, platform: str, platform_channel_id: str):
-        cls._channel_key_cache.pop((platform, platform_channel_id), None)
+        channel = cls._channel_key_cache.pop((platform, platform_channel_id), None)
+        if channel:
+            cls._settings.pop(channel, None)
 
     @staticmethod
     def serialize_live_status(live_status) -> dict:
@@ -152,6 +173,9 @@ class RedisConfigService:
         
         channel_key = await self.get_channel_key(channel_id, platform)
         cache_key = self.get_prefix_key(channel_key) if channel_key else None
+        settings = self._local_settings(channel_key) if channel_key else None
+        if settings and settings.prefix is not None:
+            return settings.prefix
         
         # 1. Redis에서 조회
         try:
@@ -159,6 +183,8 @@ class RedisConfigService:
             if isinstance(prefix, bytes):
                 prefix = prefix.decode("utf-8")
             if prefix:
+                if settings:
+                    settings.prefix = prefix
                 return prefix
         except Exception as e:
             logger.warning("Redis 조회 실패, DB로 폴백: %s", e)
@@ -181,9 +207,13 @@ class RedisConfigService:
                         await redis_client.set(cache_key, db_prefix, ex=86400)
                 except Exception as e:
                     logger.warning("Redis 접두사 저장 실패: %s", e)
+                if settings:
+                    settings.prefix = db_prefix
                 return db_prefix
         
         # 4. DB에도 정보가 없다면 기본값 반환
+        if settings:
+            settings.prefix = "!"
         return "!"
 
     async def update_command_prefix(self, channel_id: str, new_prefix: str, platform: str):
@@ -216,6 +246,9 @@ class RedisConfigService:
                 await redis_client.set(cache_key, new_prefix, ex=86400)
         except Exception as e:
             logger.warning("Redis 접두사 갱신 실패: %s", e)
+        finally:
+            if channel_key:
+                self._settings.pop(channel_key, None)
 
     def _should_respond(self, message: str, keyword: str) -> bool:
         """
@@ -281,8 +314,12 @@ class RedisConfigService:
         cache_key = self.get_greetings_key(channel_key)
 
         try:
-            # 1. Redis에서 해당 채널의 모든 응답 키워드와 메시지 조회 (해시 전체 조회)
-            greetings = await redis_hgetall(cache_key)
+            settings = self._local_settings(channel_key)
+            greetings = settings.greetings
+            if greetings is None:
+                greetings = await redis_hgetall(cache_key)
+                if greetings:
+                    settings.greetings = greetings
 
             # 2. 데이터가 없으면 DB 로드와 방송 상태 프리워밍을 병렬 실행
             if not greetings:
@@ -341,6 +378,8 @@ class RedisConfigService:
                         await pipe.execute()
             except Exception as e:
                 logger.warning("Redis 인사말 캐시 갱신 실패: %s", e)
+            finally:
+                self._settings.pop(channel_key, None)
 
     async def check_and_set_cooldown(self, channel_id: str, command: str, cooldown_seconds: int, platform: str) -> bool:
         """

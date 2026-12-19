@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>밀키웨이 봇 API 문서</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.31.0/swagger-ui.css">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/swagger.css').path }}">
+</head>
+<body>
+    <header class="docs-header">
+        <div class="docs-shell docs-header-inner">
+            <strong>밀키웨이 봇</strong>
+            <nav aria-label="관련 문서">
+                <a href="{{ url_for('get_guide').path }}">사용 가이드</a>
+                <a href="{{ url_for('openapi').path }}">OpenAPI JSON</a>
+            </nav>
+        </div>
+    </header>
+    <main>
+        <section class="docs-shell docs-intro" aria-labelledby="docs-title">
+            <div class="docs-hero">
+                <div>
+                    <h1 id="docs-title">밀키웨이 봇 API</h1>
+                    <p>치지직 채널 연결과 채팅 세션을 조회하고, 이 화면에서 API를 호출할 수 있어요.</p>
+                </div>
+                <div class="docs-auth">
+                    <h2>관리자 인증</h2>
+                    <p>아래 <strong>Authorize</strong>를 누르고 서버의 <code>ADMIN_TOKEN</code> 값을 입력하세요. 호출할 때 <code>X-Admin-Token</code> 헤더로 전송돼요.</p>
+                </div>
+            </div>
+            <nav class="docs-shortcuts" aria-label="자주 쓰는 API">
+                <a href="#/auth/get_auth_token_list_auth_list_get">
+                    <strong>연결된 채널</strong><code>GET /auth/list</code>
+                </a>
+                <a href="#/chat/get_active_sessions_chat_active_sessions_get">
+                    <strong>활성 채팅 세션</strong><code>GET /chat/active-sessions</code>
+                </a>
+                <a href="#/admin/get_live_states_admin_live_state_get">
+                    <strong>방송 상태</strong><code>GET /admin/live-state</code>
+                </a>
+            </nav>
+            <div class="docs-call-help">
+                <h2>API 목록</h2>
+                <p>호출을 열고 <strong>Try it out → Execute</strong>를 누르면 아래에 응답이 표시돼요.</p>
+            </div>
+        </section>
+        <div id="swagger-ui" data-schema="{{ url_for('openapi').path }}"
+             data-oauth-redirect="{{ url_for('swagger_ui_redirect').path }}">
+            <p class="docs-shell" role="status">API 목록을 불러오는 중입니다.</p>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.31.0/swagger-ui-bundle.js"></script>
+    <script>
+        const swaggerRoot = document.getElementById('swagger-ui');
+        if (typeof SwaggerUIBundle === 'function') {
+            const ui = SwaggerUIBundle({
+                url: swaggerRoot.dataset.schema,
+                dom_id: '#swagger-ui',
+                deepLinking: true,
+                docExpansion: 'none',
+                filter: true,
+                defaultModelsExpandDepth: 0,
+                displayRequestDuration: true,
+                showExtensions: true,
+                showCommonExtensions: true,
+                persistAuthorization: false,
+                validatorUrl: null,
+                oauth2RedirectUrl: window.location.origin + swaggerRoot.dataset.oauthRedirect,
+                presets: [SwaggerUIBundle.presets.apis],
+                layout: 'BaseLayout',
+            });
+
+            document.querySelector('.docs-shortcuts').addEventListener('click', (event) => {
+                const link = event.target.closest('a');
+                if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+
+                event.preventDefault();
+                ui.layoutActions.updateFilter('');
+                ui.layoutActions.parseDeepLinkHash(link.hash);
+            });
+        } else {
+            swaggerRoot.firstElementChild.textContent = 'Swagger UI를 불러오지 못했습니다. 새로고침하거나 OpenAPI JSON을 열어 주세요.';
+        }
+    </script>
+</body>
+</html>

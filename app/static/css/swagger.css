@@ -1,0 +1,100 @@
+:root {
+    --page: #f4f7fa;
+    --surface: #fff;
+    --line: #dbe5eb;
+    --ink: #132c36;
+    --muted: #4c626d;
+    --accent: #07685e;
+    --width: 1120px;
+    --gutter: clamp(16px, 4vw, 36px);
+    font-family: system-ui, "Malgun Gothic", sans-serif;
+}
+
+body { margin: 0; background: var(--page); color: var(--ink); }
+.docs-shell, .swagger-ui .wrapper {
+    box-sizing: border-box;
+    max-width: calc(var(--width) + 2 * var(--gutter));
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+}
+.docs-header { background: var(--surface); border-bottom: 1px solid var(--line); }
+.docs-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 24px;
+    min-height: 60px;
+    padding-block: 12px;
+}
+.docs-header nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.docs-header a { color: var(--accent); font-size: .875rem; font-weight: 650; text-underline-offset: 3px; }
+.docs-intro { padding-top: clamp(20px, 5vw, 42px); }
+.docs-hero {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    align-items: center;
+    gap: 24px;
+    padding: clamp(22px, 5vw, 42px);
+    border-radius: 18px;
+    background: #123841;
+    color: #f6fffe;
+}
+.docs-hero h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.85rem); letter-spacing: -.045em; }
+.docs-hero p { margin: 8px 0 0; color: #d6eeec; line-height: 1.65; }
+.docs-auth { padding: 16px 18px; border: 1px solid #52737b; border-radius: 12px; background: #204751; }
+.docs-auth h2 { margin: 0; font-size: 1rem; }
+.docs-auth p { margin-top: 5px; font-size: .875rem; }
+.docs-auth code { color: #fff; overflow-wrap: anywhere; }
+.docs-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block: 14px 32px; }
+.docs-shortcuts a {
+    display: grid;
+    gap: 6px;
+    padding: 14px 16px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    text-decoration: none;
+}
+.docs-shortcuts a:hover, .docs-shortcuts a:focus-visible { border-color: var(--accent); background: #edf9f5; }
+.docs-shortcuts code { font-size: .8rem; color: var(--accent); overflow-wrap: anywhere; }
+.docs-call-help h2 { margin: 0; font-size: 1.25rem; }
+.docs-call-help p { margin: 5px 0 0; color: var(--muted); font-size: .875rem; line-height: 1.6; }
+
+.swagger-ui { font-family: system-ui, "Malgun Gothic", sans-serif; }
+.swagger-ui .information-container { display: none; }
+.swagger-ui .scheme-container { margin: 0; padding-block: 10px; background: transparent; box-shadow: none; }
+.swagger-ui .scheme-container .schemes { flex-wrap: wrap; gap: 10px; }
+.swagger-ui .btn.authorize { color: var(--accent); border-color: var(--accent); background: var(--surface); }
+.swagger-ui .btn.authorize svg { fill: var(--accent); }
+.swagger-ui .filter-container { padding: 0; margin: 4px 0 12px; }
+.swagger-ui .filter-container .operation-filter-input {
+    box-sizing: border-box;
+    margin-block: 0;
+    padding: 10px 12px;
+    border-color: var(--line);
+    border-radius: 8px;
+}
+.swagger-ui .opblock-tag-section {
+    margin-bottom: 8px;
+    padding-inline: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.swagger-ui .opblock-tag { flex-wrap: wrap; gap: 6px 10px; margin-bottom: 0; padding: 12px 0; border: 0; font-size: 1.125rem; }
+.swagger-ui .opblock-tag small { min-width: 0; color: var(--muted); }
+.swagger-ui .opblock-tag-section.is-open .opblock-tag { margin-bottom: 8px; }
+.swagger-ui .opblock-summary-path { overflow-wrap: anywhere; }
+.swagger-ui .dialog-ux .modal-ux { width: min(90vw, 620px); min-width: 0; border-radius: 12px; }
+
+@media (max-width: 680px) {
+    .docs-hero, .docs-shortcuts { grid-template-columns: 1fr; }
+    .docs-hero { gap: 16px; }
+    .docs-shortcuts { gap: 8px; margin-bottom: 24px; }
+    .docs-shortcuts a { gap: 3px; padding-block: 10px; }
+    .swagger-ui .opblock-tag small { order: 1; flex-basis: 100%; padding: 0; }
+    .swagger-ui .opblock-summary { flex-wrap: wrap; }
+    .swagger-ui .opblock-summary-control { min-width: 0; flex-wrap: wrap; }
+}
