@@ -26,6 +26,8 @@ class _ChannelLogHandler(logging.FileHandler):
 
 def setup_global_logging():
     """앱 전역 로깅 설정 (Main 진입점에서 호출 권장)"""
+    # 이벤트 구독 URL의 sessionKey가 요청 로그에 남지 않도록 한다.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.basicConfig(
         level=logging.INFO,
         format=LOG_FORMAT,

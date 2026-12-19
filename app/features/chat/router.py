@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import verify_admin_token
+from app.features.chat.clients.chat_client import EVENT_TYPES
 from app.features.chat.session_manager import session_manager
 from app.features.chat.schemas import (
     ChatSendResponse,
@@ -82,13 +83,24 @@ async def force_create_session(
 @chat_router.get(
     "/active-sessions",
     summary="활성 채팅 세션 목록 조회",
-    description="현재 봇이 연결된 채팅 세션 수와 치지직 채널 ID를 조회합니다.",
+    description="등록된 채팅 세션 수와 채널 ID, 실제 소켓 연결 및 이벤트 구독 확인 수, 최초 연결 재시도 대기 수를 조회합니다.",
     response_model=ActiveSessionsResponse,
+    dependencies=[Depends(verify_admin_token)],
 )
 async def get_active_sessions():
+    connected = [
+        session.socket_client for session in session_manager.active_sessions.values()
+        if session.socket_client and session.socket_client.socketio.connected
+    ]
     return {
         "count": len(session_manager.active_sessions),
-        "channels": list(session_manager.active_sessions.keys())
+        "channels": list(session_manager.active_sessions),
+        "connected": len(connected),
+        "subscribed": {
+            event: sum(event in client.subscribed_events for client in connected)
+            for event in EVENT_TYPES
+        },
+        "pending": len(session_manager.pending_retries),
     }
 
 
@@ -100,7 +112,7 @@ async def get_active_sessions():
 )
 async def close_session(channel_id: str):
     session = session_manager.get_existing_session(channel_id)
-    if not session:
+    if not session and channel_id not in session_manager.pending_retries:
         raise HTTPException(status_code=404, detail="활성화된 세션이 없습니다.")
 
     await session_manager.remove_session(channel_id)

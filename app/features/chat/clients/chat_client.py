@@ -52,7 +52,6 @@ class ChzzkChatClient(BaseChatClient):
         async def on_system(data):
             # 로그 출력 시 식별자를 포함하여 구분
             self.logger.info(f"📡 SYSTEM 이벤트 수신")
-            self.logger.debug(f"SYSTEM 이벤트 원본 수신: {data}")
             raw_data = self._parse_payload(data, "SYSTEM")
             if raw_data is None:
                 return
@@ -112,8 +111,6 @@ class ChzzkChatClient(BaseChatClient):
 
             message = raw_data['content']
             role = raw_data.get('userRoleCode') or raw_data.get('profile', {}).get('userRoleCode')
-            # 어느 세션에서 발생한 채팅인지 식별자와 함께 출력
-            self.logger.info(f"💬{role} : [{nickname}] {message}")
 
             # 핸들러로 메시지 전달
             await handler.on_message(channel_id, message, role, user_id=user_id, user_name=nickname)
@@ -164,7 +161,7 @@ class ChzzkChatClient(BaseChatClient):
 
     async def connect(self, url):
         await self.socketio.connect(url, transports=['websocket'])
-        self.logger.info(f"연결 성공: {url}")
+        self.logger.info("연결 성공")
 
     async def disconnect(self):
         await self.socketio.disconnect()
