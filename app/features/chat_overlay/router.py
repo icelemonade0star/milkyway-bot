@@ -139,7 +139,6 @@ async def connect_overlay_websocket(
     custom_css: str, preset_name: str | None = None,
     *, uses_default_settings: bool = False,
 ):
-    await overlay_manager.ensure_raw_client(platform_channel_id)
     await chat_overlay_broadcaster.connect(
         platform_channel_id,
         websocket,
@@ -149,6 +148,7 @@ async def connect_overlay_websocket(
         uses_default_settings=uses_default_settings,
     )
     try:
+        await overlay_manager.ensure_raw_client_if_connected(platform_channel_id)
         await websocket.send_json({
             "type": "overlay-settings", "custom_css": custom_css, "options": options.model_dump(),
         })
@@ -158,6 +158,7 @@ async def connect_overlay_websocket(
         pass
     finally:
         chat_overlay_broadcaster.disconnect(platform_channel_id, websocket)
+        await overlay_manager.stop_if_unused(platform_channel_id)
 
 
 @overlay_router.websocket("/ws/timer/chzzk/{platform_channel_id}")

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi import Request
 from fastapi.staticfiles import StaticFiles
 
+from app.api_docs import OPENAPI_TAGS, docs_router
 from app.core.config import STATIC_DIR
 from app.core.logger import setup_global_logging
 from app.lifespan import lifespan
@@ -20,11 +21,13 @@ app = FastAPI(
     lifespan=lifespan,
     title="milkyway bot",
     version="1.4.0",
-    docs_url="/api/swagger",
+    docs_url=None,
     description="밀키웨이 봇 API 문서입니다.",
+    openapi_tags=OPENAPI_TAGS,
 )
 register_exception_handlers(app)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.include_router(docs_router)
 app.include_router(auth_router.auth_router)
 app.include_router(chat_router.chat_router)
 app.include_router(overlay_router)
@@ -42,11 +45,11 @@ async def add_noindex_header_for_auth_routes(request: Request, call_next):
     return response
 
 
-@app.get("/")
+@app.get("/", tags=["status"], summary="서비스 정보 조회")
 async def root():
     return {"status": "ok", "service": "milkyway-bot"}
 
 
-@app.get("/health")
+@app.get("/health", tags=["status"], summary="API 서버 상태 확인")
 async def health_check():
     return {"status": "healthy", "service": "milkywaybot"}
