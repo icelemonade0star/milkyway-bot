@@ -17,6 +17,8 @@ auth_router.include_router(chzzk_auth_router)
 
 @auth_router.get(
     "/list",
+    summary="연결된 채널 목록 조회",
+    description="봇에 연결된 치지직 채널과 토큰 만료 시간을 조회합니다. 채널 이름을 비우면 전체 채널을 조회합니다.",
     response_model=schemas.AuthListResponse,
     dependencies=[Depends(security.verify_admin_token)],
 )
@@ -43,6 +45,8 @@ async def get_auth_token_list(
 
 @auth_router.post(
     "/refresh/{channel_id}",
+    summary="채널 토큰 갱신",
+    description="지정한 채널의 치지직 토큰을 갱신하고 채팅 세션에 반영합니다.",
     response_model=schemas.TokenRefreshResponse,
     dependencies=[Depends(security.verify_admin_token)],
 )
@@ -64,6 +68,6 @@ async def refresh_token(
     return {"status": "success", "message": "토큰이 갱신되었습니다."}
 
 
-@auth_router.post("/authenticate")
+@auth_router.post("/authenticate", summary="이전 인증 경로", deprecated=True)
 async def authenticate():
     raise HTTPException(status_code=401, detail="Unauthorized")

@@ -8,6 +8,7 @@ import app.core.database as db_module
 from app.core.log_archive import run_channel_log_archive
 from app.core.tunnel import ParamikoTunnel
 from app.features.chat.session_manager import session_manager
+from app.features.chat_overlay.overlay_manager import overlay_manager
 from app.features.chat.session_watchdog import SessionWatchdog
 from app.features.discord_bot.main import bot, discord_token, start_discord_bot
 from app.features.live_state_poller import LiveStatePoller
@@ -108,6 +109,7 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
     await session_manager.close_all()
+    await overlay_manager.close_all()
     await engine.dispose()
     tunnel.stop()
     print("✅ 모든 연결 정상 종료")
