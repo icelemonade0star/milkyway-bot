@@ -269,7 +269,8 @@ async def get_all_greeting_cache():
         raise HTTPException(status_code=500, detail=f"Redis 키 조회 실패: {e}")
 
     channels = []
-    for key in keys:
+    for raw_key in keys:
+        key = raw_key.decode("utf-8") if isinstance(raw_key, bytes) else raw_key
         parts = key.split(":", 4)
         if len(parts) != 5:
             continue

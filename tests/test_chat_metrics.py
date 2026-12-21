@@ -90,6 +90,17 @@ def test_redis_direct_calls_are_counted_without_swallowing_errors(monkeypatch):
     assert traffic.snapshot()["errors_60s"] == 1
 
 
+def test_admin_greetings_accepts_redis_byte_keys(monkeypatch):
+    key = "v2:greetings:chzzk:channel:uuid"
+    client = Mock(keys=AsyncMock(return_value=[key.encode()]), ttl=AsyncMock(return_value=60))
+    read = AsyncMock(return_value={"hello": "welcome"})
+    monkeypatch.setattr(router, "redis_client", client)
+    monkeypatch.setattr(router, "redis_hgetall", read)
+    result = asyncio.run(router.get_all_greeting_cache())
+    assert result["channels"][0]["platform_channel_id"] == "channel"
+    read.assert_awaited_once_with(key)
+
+
 def test_loopback_load_completes_without_credentials():
     result = subprocess.run(
         [sys.executable, "-B", "-m", "scripts.load_chat", "--channels", "2", "--rate", "10", "--seconds", "1"],
