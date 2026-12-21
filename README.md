@@ -156,6 +156,10 @@ ADMIN_TOKEN=your_secure_admin_token_here
 - 후원 금액 `payAmount`는 API가 전달한 문자열을 그대로 유지합니다.
 - [치지직 세션 공식 가이드](https://chzzk.gitbook.io/chzzk/chzzk-api/session)
 
+**관리자 모니터링과 로컬 부하 테스트**
+
+- [측정 방법과 지표 해석](docs/chat-monitoring.md)에서 `GET /admin/metrics`와 로컬 Socket.IO 부하 테스트 실행법을 확인하세요.
+
 **테스트 앱으로 사용자 소켓 확인**
 
 1. 테스트 앱에 `http://localhost:18765/auth/callback`을 등록하고 로컬 환경 변수 또는 저장소 루트의 비공개 `.env`에 `CHZZK_TEST_CLIENT_ID`와 `CHZZK_TEST_CLIENT_SECRET`을 설정합니다. 운영 앱 인증 정보를 사용하지 마세요.
