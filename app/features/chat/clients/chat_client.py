@@ -8,6 +8,7 @@ from .base import BaseChatClient
 from app.features.chat.handling import handler
 from app.features.chat.handling import events
 from app.core.logger import get_channel_logger
+from app.core.metrics import ChannelMetrics
 
 EVENT_TYPES = ("CHAT", "DONATION", "SUBSCRIPTION")
 
@@ -21,6 +22,7 @@ class ChzzkChatClient(BaseChatClient):
         # 각 인스턴스마다 고유한 식별자와 소켓 클라이언트를 가짐
         self.channel_name = channel_name  
         self.platform_channel_id = platform_channel_id
+        self.metrics = ChannelMetrics()
         self.socketio = socketio.AsyncClient(
             request_timeout=10,
             reconnection=True,      # 자동 재연결 활성화
@@ -46,6 +48,7 @@ class ChzzkChatClient(BaseChatClient):
 
         @self.socketio.event
         async def disconnect():
+            self.metrics.connected_at = None
             self._clear_subscriptions()
             self.logger.warning("서버 연결이 끊어졌습니다.")
 
@@ -66,6 +69,7 @@ class ChzzkChatClient(BaseChatClient):
                 if not isinstance(session_key, str) or not session_key:
                     return
                 self.session_key = session_key
+                self.metrics.connected()
                 self._clear_subscriptions()
                 self.logger.info("세션 키 수신 완료")
                 
@@ -113,19 +117,22 @@ class ChzzkChatClient(BaseChatClient):
             role = raw_data.get('userRoleCode') or raw_data.get('profile', {}).get('userRoleCode')
 
             # 핸들러로 메시지 전달
-            await handler.on_message(channel_id, message, role, user_id=user_id, user_name=nickname)
+            with self.metrics.chat.measure():
+                await handler.on_message(channel_id, message, role, user_id=user_id, user_name=nickname)
 
         self.socketio.on('CHAT', handler=on_chat)
 
         async def on_donation(data):
             payload = self._parse_payload(data, "DONATION")
             if payload is not None and payload.get("channelId") == self.platform_channel_id:
-                await events.on_donation(self.platform_channel_id, payload)
+                with self.metrics.donation.measure():
+                    await events.on_donation(self.platform_channel_id, payload)
 
         async def on_subscription(data):
             payload = self._parse_payload(data, "SUBSCRIPTION")
             if payload is not None and payload.get("channelId") == self.platform_channel_id:
-                await events.on_subscription(self.platform_channel_id, payload)
+                with self.metrics.subscription.measure():
+                    await events.on_subscription(self.platform_channel_id, payload)
 
         self.socketio.on('DONATION', handler=on_donation)
         self.socketio.on('SUBSCRIPTION', handler=on_subscription)

@@ -1,6 +1,9 @@
-﻿from fastapi import APIRouter, Depends, HTTPException
+﻿from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+
+from app.core.metrics import runtime_snapshot
+from app.features.chat.session_manager import session_manager
 
 from app.core.database import get_async_db
 from app.core.security import verify_admin_token
@@ -17,6 +20,25 @@ admin_router = APIRouter(
 )
 
 redis_service = RedisConfigService()
+
+
+@admin_router.get("/metrics", summary="봇 프로세스와 채널별 채팅 처리 지표")
+async def get_metrics(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    channels = {}
+    for channel_id, session in session_manager.active_sessions.items():
+        client = session.socket_client
+        if client:
+            channels[channel_id] = {
+                "connected": client.socketio.connected,
+                "subscribed": sorted(client.subscribed_events),
+                **client.metrics.snapshot(),
+            }
+    return {
+        "runtime": runtime_snapshot(getattr(request.app.state, "db_pool", None)),
+        "pending": len(session_manager.pending_retries),
+        "channels": channels,
+    }
 
 
 def _serialize_live_state(channel, live_state=None, stream_session=None):
@@ -247,7 +269,8 @@ async def get_all_greeting_cache():
         raise HTTPException(status_code=500, detail=f"Redis 키 조회 실패: {e}")
 
     channels = []
-    for key in keys:
+    for raw_key in keys:
+        key = raw_key.decode("utf-8") if isinstance(raw_key, bytes) else raw_key
         parts = key.split(":", 4)
         if len(parts) != 5:
             continue
