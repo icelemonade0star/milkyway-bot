@@ -3,6 +3,7 @@ import logging
 import time
 import random
 from app.platforms.chzzk.chat import ChzzkSessions
+from app.features.chat.clients.chat_client import ChzzkChatClient
 from app.platforms.constants import PLATFORM_CHZZK
 
 SESSION_PLATFORM = PLATFORM_CHZZK
@@ -117,6 +118,9 @@ class SessionManager:
 
             # 기존 세션 종료는 별도로 시도하고, 실패해도 새 세션 등록은 되돌리지 않는다.
             if existing_session and existing_session.socket_client:
+                previous, current = existing_session.socket_client, new_session.socket_client
+                if isinstance(previous, ChzzkChatClient) and isinstance(current, ChzzkChatClient):
+                    current.metrics.connections += previous.metrics.connections
                 logger.info(f"♻️ [{channel_id}] 기존 세션 종료")
                 try:
                     await existing_session.socket_client.disconnect()

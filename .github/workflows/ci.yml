@@ -132,7 +132,8 @@ jobs:
         app/features/drawing_donation app/lifespan.py app/main.py
         app/features/chat/clients/chat_client.py app/features/chat_overlay/chzzk_raw_client.py
         app/features/chat_overlay/overlay_manager.py app/features/chat_overlay/router.py
-        app/redis/redis_service.py
+        app/redis/redis_service.py app/core/metrics.py app/features/admin/router.py
+        app/features/chat/session_manager.py scripts/load_chat.py
         tests/test_*.py tests/conftest.py scripts/probe_chzzk_raw_chat.py
 
     - name: Run tests

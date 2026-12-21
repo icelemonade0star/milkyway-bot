@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
     # 전역 및 앱 상태 주입
     db_module.AsyncSessionLocal = session_factory
     app.state.SessionLocal = session_factory
+    app.state.db_pool = engine.pool
 
     # 비활성 채널 정리 (30일 이상 방송 없는 채널 인증 삭제) → 세션 복구 전에 실행
     # 실패해도 서비스는 정상 기동

@@ -1,6 +1,7 @@
 ﻿import asyncio
 import redis.asyncio as redis
 import app.core.config as config
+from app.core.metrics import redis_commands
 import logging
 import re
 import json
@@ -16,7 +17,13 @@ from sqlalchemy import select
 
 logger = logging.getLogger("RedisConfigService")
 
-redis_client = redis.Redis(
+class MeasuredRedis(redis.Redis):
+    async def execute_command(self, *args, **options):
+        with redis_commands.measure():
+            return await super().execute_command(*args, **options)
+
+
+redis_client = MeasuredRedis(
     host=config.REDIS_HOST,
     port=config.REDIS_PORT,
     decode_responses=True,
