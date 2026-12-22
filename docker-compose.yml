@@ -25,6 +25,7 @@ services:
     expose:
       - 8000
     volumes:
+      - tarot_data:/app/data/tarot
       - ./logs:/app/logs  # 컨테이너 /app/logs → 호스트 ./logs
     env_file:
       - .env
@@ -132,3 +133,4 @@ networks:
 
 volumes:
   redis_data:
+  tarot_data:

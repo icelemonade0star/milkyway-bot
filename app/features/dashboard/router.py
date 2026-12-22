@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import security
+from app.core import config, security
 from app.core.config import DASHBOARD_COOKIE_SECURE, MAX_CHAT_RESPONSE_CHARS, TEMPLATE_DIR
 from app.core.database import get_async_db
 from app.features.auth.platforms.chzzk import get_chzzk_auth
@@ -95,6 +95,7 @@ async def dashboard(
             "request": request,
             "session": session,
             "dashboard": dashboard_data,
+            "is_operator": session["channel_id"] in config.OPERATOR_CHANNEL_IDS,
             "limits": {
                 "max_chat_response_chars": MAX_CHAT_RESPONSE_CHARS,
             },

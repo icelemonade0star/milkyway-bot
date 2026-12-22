@@ -79,3 +79,8 @@ DRAWING_DONATION_TRUST_PROXY_HEADERS = os.getenv("DRAWING_DONATION_TRUST_PROXY_H
 
 # --- 관리자 인증 ---
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN")
+
+OPERATOR_CHANNEL_IDS = frozenset(
+    part.strip() for part in os.getenv("OPERATOR_CHANNEL_IDS", "").split(",") if part.strip()
+)
+TAROT_DIR = BASE_DIR / "data" / "tarot"

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>타로카드 관리 · 밀키웨이 봇</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/operator.css">
+  <script id="deck" type="application/json">{{ cards|tojson }}</script>
+  <script defer src="/static/js/operator.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <strong><span aria-hidden="true">✦</span> 밀키웨이 봇 <small>운영자</small></strong>
+      <nav>
+        {% if not session.operator_only %}<a href="/auth/dashboard">대시보드</a>{% endif %}
+        <a href="/auth/dashboard/logout">로그아웃</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>타로카드 관리</h1>
+        <p>카드를 선택해 이미지와 정·역방향 해석을 관리하세요.</p>
+      </div>
+      <button id="choose" class="primary">＋ 이미지 일괄 등록</button>
+      <input type="file" id="batch" accept="image/png,image/webp,image/jpeg" multiple hidden>
+    </section>
+    <dl class="totals">
+      <div><dt>이미지 등록</dt><dd id="imageCount"></dd></div>
+      <div><dt>해석 완료</dt><dd id="textCount"></dd></div>
+      <div><dt>활성 카드</dt><dd id="activeCount"></dd></div>
+    </dl>
+    <div class="filters">
+      <div id="groups" role="group" aria-label="카드 분류">
+        <button data-group="" aria-pressed="true">전체</button>
+        {% for key, name in groups.items() %}
+        <button data-group="{{ key }}" aria-pressed="false">{{ name }}</button>
+        {% endfor %}
+      </div>
+      <div class="search">
+        <input type="search" id="query" placeholder="카드명 또는 ID 검색" aria-label="카드 검색">
+        <select id="missing" aria-label="등록 상태">
+          <option value="">모든 상태</option><option value="image">이미지 없음</option>
+          <option value="text">해석 미완료</option><option value="off">비활성</option>
+        </select>
+      </div>
+    </div>
+    <p id="count" role="status"></p>
+    <div id="gallery"></div>
+    <p id="empty" hidden>검색 조건에 맞는 카드가 없어요.</p>
+  </main>
+  <dialog id="editor" aria-labelledby="editTitle">
+    <div class="bar"><h2 id="editTitle">카드 편집</h2><button type="button" data-close aria-label="닫기">✕</button></div>
+    <form id="editForm">
+      <div class="detail">
+        <div class="side">
+          <div id="preview"></div>
+          <button type="button" id="replace">이미지 선택</button>
+          <input type="file" id="single" accept="image/png,image/webp,image/jpeg" hidden>
+          <small id="fileNote">세로 2:3 · 최대 5 MiB</small>
+        </div>
+        <div class="fields">
+          <label>한글 이름<input name="name" maxlength="64" required></label>
+          <label>영문 이름<input name="english" maxlength="100" required></label>
+          <label>정방향 해석<textarea name="upright" rows="4" maxlength="2000"></textarea></label>
+          <label>역방향 해석<textarea name="reversed" rows="4" maxlength="2000"></textarea></label>
+          <label><input id="active" type="checkbox"> 카드 활성화</label>
+        </div>
+      </div>
+      <p id="editError" role="alert"></p>
+      <footer><button type="button" data-close>취소</button><button class="primary">저장</button></footer>
+    </form>
+  </dialog>
+  <dialog id="importer" aria-labelledby="batchTitle">
+    <div class="bar"><h2 id="batchTitle">이미지 일괄 등록</h2><button data-close aria-label="닫기">✕</button></div>
+    <p>파일명으로 카드를 연결해요. 예시 <code>major-00.png</code>, <code>cups-12.png</code></p>
+    <p>PNG · JPEG · WebP / 2:3 비율 / 최대 5 MiB, 400만 화소</p>
+    <p id="progress" role="status"></p>
+    <ul id="queue"></ul>
+    <footer><button data-close>닫기</button><button class="primary" id="send">등록 시작</button></footer>
+  </dialog>
+</body>
+</html>

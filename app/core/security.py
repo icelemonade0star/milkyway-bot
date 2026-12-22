@@ -36,10 +36,11 @@ def _b64decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def create_dashboard_session_token(channel_id: str, channel_name: str | None = None) -> str:
+def create_dashboard_session_token(channel_id: str, channel_name: str | None = None, *, operator_only: bool = False) -> str:
     payload = {
         "channel_id": channel_id,
         "channel_name": channel_name,
+        "operator_only": operator_only,
         "exp": int(time.time()) + DASHBOARD_SESSION_TTL_SECONDS,
     }
     payload_part = _b64encode(json.dumps(payload, separators=(",", ":")).encode())
@@ -51,7 +52,7 @@ def create_dashboard_session_token(channel_id: str, channel_name: str | None = N
     return f"{payload_part}.{_b64encode(signature)}"
 
 
-def verify_dashboard_session_token(token: str | None) -> dict:
+def verify_dashboard_session_token(token: str | None, *, allow_operator_only: bool = False) -> dict:
     if not token or "." not in token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="대시보드 로그인이 필요합니다.")
 
@@ -78,6 +79,10 @@ def verify_dashboard_session_token(token: str | None) -> dict:
     if int(payload.get("exp", 0)) < int(time.time()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="대시보드 세션이 만료되었습니다.")
 
+    if not payload.get("channel_id"):
+        raise HTTPException(status_code=401, detail="채널 정보를 확인할 수 없습니다.")
+    if payload.get("operator_only") and not allow_operator_only:
+        raise HTTPException(status_code=403, detail="등록된 채널만 대시보드에 접근할 수 있습니다.")
     return payload
 
 
