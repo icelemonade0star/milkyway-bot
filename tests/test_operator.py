@@ -233,99 +233,150 @@ def test_public_table_only_serves_published_versions(client):
     assert not client.get("/tarot").context["deck"]
 
 
-def test_browser_draw_and_reveal(client):
-    from app.features.operator.deck import DECK
-    publish(client, DECK)
+def open_table(browser, client, fetched):
     client.cookies.clear()
-    fetched = []
 
     def handle(route: Route):
         request = route.request
+        if not request.url.startswith(SITE + "/"):
+            route.abort()
+            return
         if "/art/" in request.url:
             fetched.append(request.url)
         response = client.get(request.url, headers=request.headers)
         route.fulfill(status=response.status_code, body=response.content,
                       content_type=response.headers["content-type"])
 
+    page = browser.new_page(viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
+    page.route("**/*", handle)
+    return page
+
+
+def test_browser_partial_deck_without_cover(client):
+    publish(client, ["major-00"])
+    fetched = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
-        page.route("**/*", handle)
+        page = open_table(browser, client, fetched)
         page.goto(SITE + "/tarot")
+        expect(page.get_by_role("radio", name="마이너")).to_be_disabled()
+        expect(page.get_by_role("button", name="3장", exact=True)).to_be_disabled()
+        page.locator("#shuffle").click()
+        expect(page.locator(".slot")).to_have_count(1)
+        assert len(fetched) == 1 and "/back/" in fetched[0]
+        page.locator(".slot").click()
+        page.locator("#next").click()
+        page.locator("#reveal").click()
+        expect(page.locator(".draw.open")).to_contain_text("바보")
+        browser.close()
+
+
+def test_browser_draw_and_reveal(client):
+    from app.features.operator.deck import DECK
+    publish(client, DECK)
+    fetched = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = open_table(browser, client, fetched)
+        with page.expect_response(SITE + "/tarot/art/major-17/2") as cover:
+            page.goto(SITE + "/tarot")
+        assert cover.value.ok
+        with page.expect_response(SITE + "/tarot/art/cups-01/2") as minor_cover:
+            page.get_by_role("radio", name="마이너").check()
+        assert minor_cover.value.ok
+        with page.expect_response(SITE + "/tarot/art/major-17/2"):
+            page.get_by_role("radio", name="전체").check()
+        assert len(fetched) == 4 and "/back/" in fetched[0]
+        fetched.clear()
         expect(page.locator("#reverse")).to_be_checked()
         page.locator("#shuffle").click()
         expect(page.locator(".row")).to_have_count(3)
         numbers = page.get_by_role("switch", name="카드 번호 표시")
         first_number = page.locator(".slot span").first
         expect(numbers).not_to_be_checked()
-        expect(first_number).to_be_hidden()
+        expect(first_number).to_have_css("opacity", "0")
         numbers.click()
-        expect(first_number).to_be_visible()
+        expect(first_number).to_have_css("opacity", "1")
         page.locator(".slot").first.click()
-        undo = page.get_by_role("button", name="되돌리기", exact=True)
+        undo = page.get_by_role("button", name="모두 취소", exact=True)
         undo.click()
         expect(page.locator(".slot[aria-pressed=true]")).to_have_count(0)
         expect(page.locator("#next")).to_be_disabled()
         page.locator("#random").click()
         page.emulate_media(reduced_motion="no-preference")
         page.locator("#reshuffle").click()
-        expect(page.locator("#picking aside")).to_be_visible()
+        expect(page.locator("#dock")).to_be_visible()
         expect(page.locator("#setup")).to_be_hidden()
-        expect(page.locator("#picked li")).to_have_count(0)
+        expect(page.locator("#picked button")).to_have_count(0)
         page.emulate_media(reduced_motion="reduce")
         expect(page.locator(".slot")).to_have_count(78)
-        expect(first_number).to_be_visible()
+        expect(first_number).to_have_css("opacity", "1")
         numbers.click()
-        expect(first_number).to_be_hidden()
+        expect(first_number).to_have_css("opacity", "0")
+        page.locator(".slot").first.hover()
+        expect(first_number).to_have_css("opacity", "1")
+        page.locator("#progress").hover()
+        expect(first_number).to_have_css("opacity", "0")
         for number in (7, 24, 37):
             page.get_by_role("button", name=f"{number}번 카드", exact=True).click()
-        expect(page.locator("#position")).to_have_text("37")
-        page.locator("#deckName").hover()
-        expect(page.locator("#position")).to_be_empty()
-        expect(page.locator("#picked li")).to_have_text(["7", "24", "37"])
+        page.locator("#progress").hover()
+        expect(page.locator(".slot[aria-pressed=true] span").first).to_have_css("opacity", "1")
+        expect(page.locator("#picked button")).to_have_text(["7", "24", "37"])
         card24 = page.get_by_role("button", name="24번 카드", exact=True)
         expect(page.locator(".slot").first).to_be_disabled()
         card24.click()
-        expect(page.locator("#picked li")).to_have_text(["7", "37"])
+        expect(page.locator("#picked button")).to_have_text(["7", "37"])
         expect(card24).to_have_attribute("aria-pressed", "false")
         expect(page.locator("#next")).to_be_disabled()
         expect(page.locator(".slot").first).to_be_enabled()
         card24.click()
-        expect(page.locator("#picked li")).to_have_text(["7", "37", "24"])
+        expect(page.locator("#picked button")).to_have_text(["7", "37", "24"])
         expect(card24).to_have_attribute("aria-pressed", "true")
         cancel37 = page.get_by_role("button", name="37번 카드 선택 취소")
         card37 = page.get_by_role("button", name="37번 카드", exact=True)
         face37 = card37.locator("canvas")
-        top = face37.evaluate("card => card.getBoundingClientRect().top")
         cancel37.hover()
-        assert face37.evaluate("card => card.getBoundingClientRect().top") < top
-        page.locator("#deckName").hover()
-        assert face37.evaluate("card => card.getBoundingClientRect().top") == top
+        expect(cancel37).to_have_text("×")
+        expect(face37).to_have_css("filter", "brightness(1.35)")
+        page.locator("#progress").hover()
+        expect(cancel37).to_have_text("37")
+        expect(face37).to_have_css("filter", "none")
         cancel37.click()
-        expect(page.locator("#picked li")).to_have_text(["7", "24"])
+        page.locator("#progress").hover()
+        expect(page.locator("#picked button")).to_have_text(["7", "24"])
         expect(card37).to_have_attribute("aria-pressed", "false")
         expect(page.locator("#next")).to_be_disabled()
         expect(page.locator("#random")).to_be_enabled()
         undo.click()
-        expect(page.locator("#picked li")).to_have_count(0)
+        expect(page.locator("#picked button")).to_have_count(0)
         expect(page.locator(".slot[aria-pressed=true]")).to_have_count(0)
         expect(undo).to_be_disabled()
         expect(page.locator("#next")).to_be_disabled()
         page.locator("#random").click()
         page.locator("#next").click()
-        assert len(fetched) == 1 and "/back/" in fetched[0]
+        assert not fetched
         expect(page.locator(".hidden-card")).to_have_count(3)
         page.locator(".draw").first.click()
         expect(page.locator(".hidden-card")).to_have_count(2)
         page.locator(".draw").first.click()
         expect(page.locator("#zoom")).to_be_visible()
+        expect(page.locator("#following")).to_be_disabled()
         page.keyboard.press("Escape")
         page.locator("#reveal").click()
         expect(page.locator(".hidden-card")).to_have_count(0)
-        assert len(set(fetched)) == len(fetched) == 4
+        assert len(set(fetched)) == len(fetched) == 3
+        opened = page.locator(".draw.open")
+        opened.first.click()
+        expect(page.locator("#prev")).to_be_disabled()
+        page.locator("#following").click()
+        expect(page.locator("#caption")).to_have_text(opened.nth(1).text_content() or "")
+        page.keyboard.press("ArrowLeft")
+        expect(page.locator("#caption")).to_have_text(opened.first.text_content() or "")
+        page.keyboard.press("Escape")
         page.locator("#reset").click()
-        page.get_by_text("메이저", exact=False).click()
-        page.locator("#amount").fill("1")
+        page.get_by_role("radio", name="메이저").check()
+        page.get_by_role("button", name="1장", exact=True).click()
+        expect(page.locator("#amount")).to_have_value("1")
         page.locator("#shuffle").click()
         expect(page.locator(".row")).to_have_count(1)
         expect(page.locator(".slot")).to_have_count(22)
@@ -337,13 +388,8 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator(".draw")).to_have_count(1)
         page.locator(".draw").first.click()
         expect(page.locator(".hidden-card")).to_have_count(0)
-        title = page.locator(".draw").first.inner_text()
-        undo.click()
-        expect(page.locator("#picked li")).to_have_count(0)
-        page.locator(".slot").first.click()
-        page.locator("#next").click()
-        page.locator(".draw").first.click()
-        expect(page.locator(".draw").first).to_have_text(title)
         page.locator("#again").click()
-        expect(page.locator("#picked li")).to_have_count(0)
+        expect(page.locator("#picked button")).to_have_count(0)
+        expect(page.locator(".slot")).to_have_count(22)
+        expect(page.locator("#progress")).to_have_text("0 / 1")
         browser.close()

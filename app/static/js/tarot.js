@@ -3,18 +3,57 @@
 const byId = id => document.getElementById(id);
 const {deck, back} = JSON.parse(byId("data").textContent);
 const amount = byId("amount");
-const smallScreen = matchMedia("(max-width:780px)");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const slots = [];
 const selected = [];
-let backArt;
-let pool;
-let order;
-let limit;
+const wait = ms => new Promise(done => setTimeout(done, ms));
+let backArt, pool, order, limit;
 let round = 0;
+let perRow = 0;
+
+// 배경의 구름과 별은 고정된 난수로 그려 매번 같은 풍경이 나온다.
+function paintScene() {
+    let seed = 11;
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const bank = (base, swell, size, phase) => {
+        let x = -80, y = base, path = `M${x} ${base}`;
+        while (x < 1700) {
+            const step = size * (.55 + rand());
+            x += step;
+            y = base + Math.sin(x / 260 + phase) * swell + (rand() - .5) * size * .4;
+            const r = (step * (.6 + rand() * .08) + Math.abs(y - base) * .05).toFixed(1);
+            path += `A${r} ${r} 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }
+        return path + "V900H-80Z";
+    };
+    const cloud = (id, light, top, bottom, path) =>
+        `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".45" stop-color="${bottom}"/></linearGradient>
+         <path d="${path}" fill="${light}"/><path d="${path}" transform="translate(5 9)" fill="url(#${id})"/>`;
+    byId("far").innerHTML =
+        cloud("c1", "#ffdcc8", "#eab2c9", "#c58fc6", bank(150, 42, 120, 0)) +
+        cloud("c2", "#fbd0d6", "#c094d3", "#9474c0", bank(245, 34, 150, 2.2));
+    byId("near").innerHTML =
+        cloud("c3", "#dcbdf0", "#9a7ccc", "#6a52ac", bank(105, 26, 170, 4)) +
+        cloud("c4", "#ab90dc", "#6650ab", "#3f328a", bank(185, 20, 210, 1));
+    const spark = "M0-12Q1.2-1.2 12 0 1.2 1.2 0 12-1.2 1.2-12 0-1.2-1.2 0-12";
+    let stars = "";
+    for (let i = 0; i < 130; i++) {
+        const x = rand() * 1600, y = 900 * rand() ** 1.5;
+        // 제목이 놓이는 자리에는 별을 두지 않는다. 글자 사이 점처럼 보인다.
+        if (x > 430 && x < 1170 && y > 70 && y < 210) continue;
+        stars += `<circle cx="${x.toFixed()}" cy="${y.toFixed()}" r="${(.7 + rand() * 1.3).toFixed(1)}" opacity="${((1 - y / 1050) * (.4 + rand() * .6)).toFixed(2)}"/>`;
+    }
+    for (const [x, y, s] of [[90,120,1],[330,70,.6],[400,150,.8],[770,50,1.2],[1210,190,.7],[1480,180,1.1],[1330,60,.6],[700,390,.7],[60,430,.7],[1545,470,.8]]) {
+        stars += `<g transform="translate(${x} ${y}) scale(${s})"><path class="twinkle" style="animation-delay:-${(x % 7) / 1.5}s" d="${spark}" fill="#ffe9b8"/></g>`;
+    }
+    byId("stars").innerHTML = `<defs><linearGradient id="trail"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff4d6"/></linearGradient></defs>
+        <g fill="#fff6e4">${stars}</g><path d="M1180 130 1290 78 1181 133Z" transform="matrix(-1 0 0 1 1600 0)" fill="url(#trail)"/>`;
+}
+paintScene();
 
 function show(id) {
     for (const view of ["setup", "picking", "reading"]) byId(view).hidden = view !== id;
+    document.body.dataset.view = id;
     byId("reset").hidden = id === "setup";
     byId("error").hidden = true;
     window.scrollTo(0, 0);
@@ -40,27 +79,52 @@ async function loadArt(card) {
     return createImageBitmap(await response.blob());
 }
 
+function draw(canvas, image, inverted = false) {
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(...(inverted ? [-1, 0, 0, -1, canvas.width, canvas.height] : [1, 0, 0, 1, 0, 0]));
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+}
+
 function paint(image, width, inverted = false) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.min(width, image.width);
     canvas.height = canvas.width * 1.5;
-    const ctx = canvas.getContext("2d");
-    if (inverted) ctx.setTransform(-1, 0, 0, -1, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    draw(canvas, image, inverted);
     return canvas;
+}
+
+// 첫 화면 맨 앞 카드는 고른 덱을 대표하는 그림을 보여 준다.
+let coverTurn = 0;
+async function showCover() {
+    const front = byId("fan").lastElementChild;
+    if (!front) return;
+    const turn = ++coverTurn;
+    const key = byId("decks").querySelector(":checked").value === "minor" ? "cups-01" : "major-17";
+    const cover = pool.find(card => card.id === key);
+    draw(front, backArt);
+    if (!cover) return;
+    try {
+        const image = await loadArt(cover);
+        if (turn === coverTurn) draw(front, image);
+        image.close();
+    } catch {
+        // 표지만 읽지 못한 경우에는 공통 뒷면을 유지한다.
+    }
 }
 
 async function prepare() {
     try {
         backArt = await loadArt(back);
-        for (const angle of [-24, 24, -12, 12, 0]) {
-            const card = paint(backArt, 480);
+        for (const angle of [-30, 30, -15, 15, 0]) {
+            const card = paint(backArt, 620);
             card.style.setProperty("--angle", angle + "deg");
             byId("fan").append(card);
         }
         byId("shuffle").disabled = false;
+        await showCover();
     } catch {
-        error("뒷면을 불러오지 못했어요. 페이지를 새로고침해 주세요.");
+        error("카드 그림을 불러오지 못했어요. 페이지를 새로고침해 주세요.");
     }
 }
 
@@ -72,18 +136,28 @@ const packs = {
 for (const radio of document.querySelectorAll("#decks input")) {
     const cards = packs[radio.value];
     radio.disabled = !cards.length;
-    radio.nextElementSibling.querySelector("b").textContent = cards.length;
-    radio.onchange = configure;
+    radio.nextElementSibling.querySelector("b").textContent = cards.length + "장";
+    radio.onchange = () => { configure(); showCover(); };
+}
+for (const count of [1, 3, 5, 10]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = count;
+    button.textContent = count + "장";
+    button.onclick = () => { amount.value = count; configure(); };
+    byId("quick").append(button);
 }
 
 function configure() {
-    const radio = document.querySelector("#decks :checked");
-    pool = packs[radio.value];
+    pool = packs[document.querySelector("#decks :checked").value];
     amount.max = pool.length;
     amount.value = Math.min(pool.length, Math.max(1, Math.round(amount.valueAsNumber || 1)));
     byId("less").disabled = amount.valueAsNumber <= 1;
     byId("more").disabled = amount.valueAsNumber >= pool.length;
-    byId("deckName").textContent = radio.nextElementSibling.textContent + "장";
+    for (const button of byId("quick").children) {
+        button.disabled = Number(button.value) > pool.length;
+        button.setAttribute("aria-pressed", button.value === amount.value);
+    }
 }
 
 byId("less").onclick = () => { amount.stepDown(); configure(); };
@@ -99,12 +173,16 @@ function shuffled(cards) {
     return result;
 }
 
+function rowLimit() {
+    return innerWidth <= 600 ? 9 : innerWidth <= 1080 ? 16 : 26;
+}
+
 function arrange() {
     const rows = byId("rows");
-    rows.replaceChildren();
-    const max = smallScreen.matches ? 9 : 26;
-    const count = Math.ceil(slots.length / max);
+    perRow = rowLimit();
+    const count = Math.ceil(slots.length / perRow);
     const size = Math.ceil(slots.length / count);
+    rows.replaceChildren();
     rows.style.setProperty("--rows", count);
     rows.style.setProperty("--gaps", Math.max(1, size - 1));
     for (let start = 0; start < slots.length; start += size) {
@@ -113,9 +191,29 @@ function arrange() {
         row.append(...slots.slice(start, start + size));
         rows.append(row);
     }
+    bend();
 }
 
-smallScreen.onchange = () => { if (!byId("picking").hidden) arrange(); };
+// 손으로 펼친 것처럼 각 줄을 완만한 호로 휜다.
+function bend() {
+    const rows = [...byId("rows").children];
+    for (const row of rows) {
+        const cards = [...row.children];
+        const width = cards.reduce((sum, card) => sum + card.offsetWidth, 0);
+        const sag = Math.min(width * .035, rows.length === 1 ? 46 : 22);
+        cards.forEach((card, i) => {
+            const t = cards.length > 1 ? i / (cards.length - 1) * 2 - 1 : 0;
+            card.style.setProperty("--sag", (sag * t * t).toFixed(1) + "px");
+            card.style.setProperty("--tilt", (4 * sag / width * t).toFixed(4) + "rad");
+        });
+    }
+}
+
+function resizeRows() {
+    if (byId("picking").hidden || byId("picking").inert) return;
+    if (rowLimit() === perRow) bend(); else arrange();
+}
+addEventListener("resize", resizeRows);
 
 function toggleSelection(index) {
     const position = selected.indexOf(index);
@@ -128,11 +226,15 @@ function pickedItem(index, position) {
     const slot = slots[index];
     const item = document.createElement("li");
     const button = document.createElement("button");
-    button.textContent = index + 1;
+    const number = document.createElement("b");
+    number.textContent = index + 1;
+    button.append(paint(backArt, 100), number);
+    button.title = "선택 취소";
     button.setAttribute("aria-label", (index + 1) + "번 카드 선택 취소");
     const highlight = active => {
         button.classList.toggle("highlight", active);
         slot.classList.toggle("highlight", active);
+        number.textContent = active ? "×" : index + 1;
     };
     button.onpointerenter = e => { if (e.pointerType !== "touch") highlight(true); };
     button.onpointerleave = () => highlight(button.matches(":focus-visible"));
@@ -153,10 +255,17 @@ function updateSelection() {
     const full = selected.length === limit;
     byId("progress").textContent = selected.length + " / " + limit;
     const list = byId("picked");
-    const added = selected.length > list.childElementCount;
-    const scrollTop = list.scrollTop;
-    list.replaceChildren(...selected.map(pickedItem));
-    list.scrollTop = added ? list.scrollHeight : scrollTop;
+    const added = selected.length > list.querySelectorAll("button").length;
+    const scrollLeft = list.scrollLeft;
+    const blanks = limit > 10 ? Math.min(1, limit - selected.length) : limit - selected.length;
+    list.replaceChildren(...selected.map(pickedItem), ...Array.from({length:blanks}, () => {
+        const blank = document.createElement("li");
+        blank.className = "empty";
+        blank.setAttribute("aria-hidden", "true");
+        return blank;
+    }));
+    list.scrollLeft = !added ? scrollLeft : limit > 10 ? list.scrollWidth
+        : Math.max(0, list.children[selected.length - 1].offsetLeft - list.offsetLeft - list.clientWidth / 2);
     byId("clear").disabled = !selected.length;
     byId("random").disabled = full;
     byId("next").disabled = !full;
@@ -177,45 +286,46 @@ function deal() {
     limit = amount.valueAsNumber;
     selected.length = 0;
     slots.length = 0;
-    byId("position").textContent = "";
     for (const index of order.keys()) {
         const slot = document.createElement("button");
         slot.className = "slot";
         slot.setAttribute("aria-label", (index + 1) + "번 카드");
         const number = document.createElement("span");
         number.textContent = index + 1;
-        slot.append(number, paint(backArt, 224));
-        slot.onpointerenter = slot.onfocus = () => { byId("position").textContent = number.textContent; };
-        slot.onpointerleave = slot.onblur = () => {
-            const position = byId("position");
-            if (position.textContent === number.textContent) position.textContent = "";
-        };
+        slot.append(number, paint(backArt, 300));
         slot.onclick = () => toggleSelection(index);
         slots.push(slot);
     }
     updateSelection();
-    arrange();
     show("picking");
+    arrange();
     if (!reduced.matches) {
         for (const [i, slot] of slots.entries()) {
-            slot.animate([{opacity:0, transform:"translate(-36px,12px)"}, {opacity:1, transform:"none"}],
-                {duration:230, delay:i * 6, fill:"backwards"});
+            slot.lastChild.animate([{opacity:0, transform:"translate(-60px,34px) rotate(-9deg)"}, {opacity:1, transform:"none"}],
+                {duration:380, delay:i * 8, fill:"backwards", easing:"cubic-bezier(.2,.8,.3,1)"});
         }
     }
 }
 
 async function shuffle() {
     const current = ++round;
+    const fan = byId("fan");
+    const front = fan.lastElementChild;
     byId("options").inert = true;
+    coverTurn++;
     if (!reduced.matches) {
-        await Promise.all(Array.from(byId("fan").children, (canvas, i) => canvas.animate([
-            {}, {transform:"rotate(0deg)"}, {transform:"translateX(" + (i % 2 ? 55 : -55) + "%) rotate(5deg)"},
-            {transform:"rotate(0deg)"}, {transform:"translateX(" + (i % 2 ? -38 : 38) + "%) rotate(-4deg)"},
+        await front.animate([{transform:"none"}, {transform:"scaleX(0) scaleY(1.04)"}], {duration:170, easing:"ease-in"}).finished;
+        draw(front, backArt);
+        await front.animate([{transform:"scaleX(0) scaleY(1.04)"}, {transform:"none"}], {duration:190, easing:"ease-out"}).finished;
+        await Promise.all(Array.from(fan.children, (canvas, i) => canvas.animate([
+            {}, {transform:"rotate(0deg)"}, {transform:"translateX(" + (i % 2 ? 58 : -58) + "%) rotate(6deg)"},
+            {transform:"rotate(0deg)"}, {transform:"translateX(" + (i % 2 ? -42 : 42) + "%) rotate(-5deg)"},
             {transform:"rotate(0deg)"},
-        ], {duration:850, easing:"ease-in-out"}).finished));
+        ], {duration:950, easing:"ease-in-out", fill:"forwards"}).finished));
     }
     byId("options").inert = false;
     if (current === round) deal();
+    for (const animation of fan.getAnimations({subtree:true})) animation.cancel();
 }
 
 byId("options").onsubmit = e => {
@@ -234,32 +344,40 @@ function refreshReading() {
     byId("reveal").hidden = !remaining;
 }
 
+function label(target, {card, inverted}) {
+    target.replaceChildren(card.name);
+    if (inverted) {
+        const tag = document.createElement("i");
+        tag.className = "flipped";
+        tag.style.fontStyle = "normal";
+        tag.textContent = "역방향";
+        target.append(tag);
+    }
+}
+
 async function reveal(button) {
     if (!button.classList.contains("hidden-card") || button.disabled) return;
     const current = round;
-    const {card, inverted} = order[button.dataset.index];
-    const title = card.name + (inverted ? " · 역방향" : "");
+    const drawn = order[button.dataset.index];
     button.disabled = true;
-    if (!byId("reveal").disabled) byId("error").hidden = true;
     try {
-        const image = await loadArt(card);
+        const image = await loadArt(drawn.card);
         if (current !== round) { image.close(); return; }
-        const face = paint(image, limit > 10 ? 360 : 768, inverted);
+        const face = paint(image, limit > 12 ? 460 : 896, drawn.inverted);
         image.close();
+        const turn = degree => ({transform:`perspective(900px) rotateY(${degree}deg)`});
         if (!reduced.matches) {
-            await button.firstChild.animate([{transform:"rotateY(0)"}, {transform:"rotateY(90deg)"}], 140).finished;
+            await button.firstChild.animate([turn(0), turn(90)], {duration:190, easing:"ease-in", fill:"forwards"}).finished;
             if (current !== round) return;
-            face.animate([{transform:"rotateY(-90deg)"}, {transform:"rotateY(0)"}], 180);
+            face.animate([turn(-90), turn(0)], {duration:320, easing:"cubic-bezier(.2,.8,.3,1.2)"});
         }
         button.firstChild.replaceWith(face);
-        button.lastChild.textContent = title;
+        label(button.lastChild, drawn);
         button.classList.remove("hidden-card");
-        button.onclick = () => {
-            byId("large").replaceChildren(paint(face, face.width));
-            byId("caption").textContent = title;
-            byId("zoom").showModal();
-        };
+        button.classList.add("open");
+        button.onclick = () => enlarge(button);
         refreshReading();
+        if (byId("zoom").open) updateNavigation();
     } catch {
         if (current === round) error("그림을 불러오지 못했어요. 카드를 다시 누르거나 새로고침해 주세요.");
     } finally {
@@ -267,19 +385,51 @@ async function reveal(button) {
     }
 }
 
+// 확대 화면: 공개한 카드끼리 앞뒤로 넘겨 볼 수 있다.
+let zoomed;
+const neighbour = step => {
+    const opened = [...byId("spread").querySelectorAll(".open")];
+    return opened[opened.indexOf(zoomed) + step];
+};
+function updateNavigation() {
+    byId("prev").disabled = !neighbour(-1);
+    byId("following").disabled = !neighbour(1);
+}
+function enlarge(button) {
+    if (!button) return;
+    zoomed = button;
+    const face = button.firstChild;
+    byId("large").replaceChildren(paint(face, face.width));
+    label(byId("caption"), order[button.dataset.index]);
+    updateNavigation();
+    if (!byId("zoom").open) { byId("zoom").showModal(); byId("close").focus({focusVisible:false}); }
+}
+byId("prev").onclick = () => enlarge(neighbour(-1));
+byId("following").onclick = () => enlarge(neighbour(1));
+byId("zoom").onkeydown = e => {
+    if (e.key === "ArrowLeft") enlarge(neighbour(-1));
+    if (e.key === "ArrowRight") enlarge(neighbour(1));
+};
+byId("large").onclick = byId("close").onclick = () => byId("zoom").close();
+byId("zoom").onclick = e => { if (e.target === byId("zoom")) byId("zoom").close(); };
+
 byId("next").onclick = () => {
     const spread = byId("spread");
-    spread.style.setProperty("--columns", Math.min(6, limit));
-    for (const index of selected) {
+    const columns = limit <= 6 ? limit : limit <= 8 ? 4 : limit <= 10 ? 5 : limit <= 24 ? 6 : 8;
+    spread.style.setProperty("--columns", columns);
+    spread.classList.toggle("many", limit > 6);
+    spread.replaceChildren(...selected.map((index, i) => {
         const button = document.createElement("button");
         button.className = "draw hidden-card";
         button.dataset.index = index;
-        const label = document.createElement("span");
-        label.textContent = (index + 1) + "번";
-        button.append(paint(backArt, limit > 10 ? 260 : 540), label);
+        const caption = document.createElement("span");
+        caption.textContent = (index + 1) + "번";
+        button.append(paint(backArt, limit > 12 ? 320 : 640), caption);
         button.onclick = () => reveal(button);
-        spread.append(button);
-    }
+        if (!reduced.matches) button.animate([{opacity:0, transform:"translateY(70px) scale(.9)"}, {opacity:1, transform:"none"}],
+            {duration:520, delay:Math.min(i * 90, 1200), fill:"backwards", easing:"cubic-bezier(.2,.8,.3,1)"});
+        return button;
+    }));
     byId("reveal").disabled = false;
     show("reading");
     refreshReading();
@@ -289,31 +439,36 @@ byId("reveal").onclick = async () => {
     const current = round;
     byId("error").hidden = true;
     byId("reveal").disabled = true;
-    const pending = Array.from(document.querySelectorAll(".hidden-card"));
-    for (let i = 0; i < pending.length && current === round; i += 4) {
-        await Promise.all(pending.slice(i, i + 4).map(reveal));
+    const pending = [...document.querySelectorAll(".hidden-card")];
+    const size = pending.length > 12 ? 4 : 1;
+    const turning = [];
+    for (let i = 0; i < pending.length && current === round; i += size) {
+        const group = pending.slice(i, i + size).map(reveal);
+        turning.push(...group);
+        await (size > 1 ? Promise.all(group) : wait(reduced.matches ? 0 : 190));
     }
+    await Promise.all(turning);
     if (current === round) byId("reveal").disabled = false;
 };
-byId("large").onclick = byId("close").onclick = () => byId("zoom").close();
 byId("reset").onclick = () => {
     round++;
     byId("rows").replaceChildren();
     slots.length = 0;
     byId("spread").replaceChildren();
     show("setup");
+    showCover();
 };
+
 function clearSelection() {
     // 공개 중인 요청은 무시하고 기존 번호와 카드 방향을 그대로 둔다.
     round++;
     selected.length = 0;
-    byId("position").textContent = "";
     byId("spread").replaceChildren();
     byId("large").replaceChildren();
     updateSelection();
     if (byId("picking").hidden) {
-        arrange();
         show("picking");
+        arrange();
     }
 }
 
@@ -330,34 +485,38 @@ async function reshuffle() {
     table.inert = true;
     try {
         const bounds = rows.getBoundingClientRect();
-        const bottom = smallScreen.matches ? table.querySelector("aside").getBoundingClientRect().top : innerHeight;
+        const bottom = byId("dock").getBoundingClientRect().top;
         const centerX = bounds.left + bounds.width / 2;
         const centerY = (Math.max(0, bounds.top) + Math.min(bounds.bottom, bottom)) / 2;
         const cards = slots.map(slot => slot.querySelector("canvas"));
         const positions = cards.map(card => card.getBoundingClientRect());
-        const moves = cards.map((card, i) => {
+        await Promise.allSettled(cards.map((card, i) => {
             const rect = positions[i];
-            const dx = centerX - rect.left - rect.width / 2;
-            const dy = centerY - rect.top - rect.height / 2;
+            const tilt = parseFloat(slots[i].style.getPropertyValue("--tilt")) || 0;
+            const x = centerX - rect.left - rect.width / 2;
+            const y = centerY - rect.top - rect.height / 2;
+            // 휘어진 줄의 기울기만큼 되돌려 한 점에 모은다.
+            const dx = x * Math.cos(tilt) + y * Math.sin(tilt);
+            const dy = y * Math.cos(tilt) - x * Math.sin(tilt);
             const side = i % 2 ? 1 : -1;
             const stack = (offset, shift, angle) => ({
                 offset,
-                transform: `translate(${dx + rect.width * shift * side}px, ${dy}px) rotate(${angle * side}deg)`,
+                transform: `translate(${dx + rect.width * shift * side}px, ${dy}px) rotate(${angle * side - tilt * 57.3}deg)`,
                 easing: "ease-in-out",
             });
             return card.animate([
                 {transform:"none", easing:"ease-in-out"},
                 stack(0.29, 0, 0), stack(0.43, 0.58, 6), stack(0.58, -0.4, -5), stack(0.71, 0, 0),
                 {transform:"none"},
-            ], 1150).finished;
-        });
-        await Promise.allSettled(moves);
+            ], 1250).finished;
+        }));
     } finally {
         table.inert = false;
+        resizeRows();
     }
 }
 
-byId("clear").onclick = byId("redraw").onclick = clearSelection;
+byId("clear").onclick = clearSelection;
 byId("reshuffle").onclick = byId("again").onclick = reshuffle;
 if (document.fullscreenEnabled) {
     byId("fullscreen").hidden = false;
@@ -370,9 +529,9 @@ if (document.fullscreenEnabled) {
         }
     };
     document.onfullscreenchange = () => {
-        const label = document.fullscreenElement ? "전체 화면 종료" : "전체 화면";
-        byId("fullscreen").setAttribute("aria-label", label);
-        byId("fullscreen").title = label;
+        const text = document.fullscreenElement ? "전체 화면 종료" : "전체 화면";
+        byId("fullscreen").setAttribute("aria-label", text);
+        byId("fullscreen").title = text;
     };
 }
 configure();
