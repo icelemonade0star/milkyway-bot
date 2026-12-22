@@ -1,10 +1,9 @@
 import asyncio
-from io import BytesIO
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.templating import Jinja2Templates
-from PIL import Image
+import pyvips
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -18,6 +17,8 @@ templates = Jinja2Templates(directory=str(config.TEMPLATE_DIR))
 MAX_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 4_000_000
 upload_slot = asyncio.Lock()
+# 한 번만 처리하는 원본을 변환 후 메모리 캐시에 남기지 않는다.
+pyvips.cache_set_max(0)
 
 
 def require_operator(request: Request) -> dict:
@@ -71,19 +72,26 @@ async def read_image(key: CardKey, db: Database):
 
 
 def encode_card(data: bytearray) -> bytes:
+    invalid = HTTPException(422, "읽을 수 없는 이미지입니다. PNG, JPEG, WebP 파일을 확인하세요.")
     try:
-        with Image.open(BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as source:
-            width, height = source.size
-            if width * height > MAX_PIXELS or width * 3 != height * 2 or getattr(source, "is_animated", False):
-                raise HTTPException(422, "세로형 2:3 비율, 400만 화소 이하의 정지 이미지를 선택하세요.")
-            source.thumbnail((768, 1152), Image.Resampling.LANCZOS)
-            output = BytesIO()
-            clean = source.convert("RGBA")
-            clean.info.clear()
-            clean.save(output, format="WEBP", quality=88)
-            return output.getvalue()
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
-        raise HTTPException(422, "읽을 수 없는 이미지입니다. PNG, JPEG, WebP 파일을 확인하세요.") from exc
+        # 자동 감지로 문서 형식까지 열지 않도록 허용한 디코더만 사용한다.
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            if data.find(b"acTL", 8, data.find(b"IDAT")) != -1:
+                raise HTTPException(422, "움직이는 이미지는 등록할 수 없습니다.")
+            source = pyvips.Image.pngload_buffer(bytes(data), fail_on="error")
+        elif data.startswith(b"\xff\xd8\xff"):
+            source = pyvips.Image.jpegload_buffer(bytes(data), fail_on="error")
+        elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+            source = pyvips.Image.webpload_buffer(bytes(data), fail_on="error")
+        else:
+            raise invalid
+        animated = source.get_typeof("n-pages") and source.get("n-pages") != 1
+        if source.width * source.height > MAX_PIXELS or source.width * 3 != source.height * 2 or animated:
+            raise HTTPException(422, "세로형 2:3 비율, 400만 화소 이하의 정지 이미지를 선택하세요.")
+        image = source.thumbnail_image(768, height=1152, size="down", no_rotate=True)
+        return image.webpsave_buffer(Q=88, keep=0)
+    except pyvips.Error as exc:
+        raise invalid from exc
 
 
 @operator_router.put("/tarot/images/{key}")

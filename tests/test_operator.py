@@ -1,6 +1,5 @@
 import os
 from contextlib import asynccontextmanager
-from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -9,7 +8,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
-from PIL import Image
+import pyvips
 from playwright.sync_api import Route, expect, sync_playwright
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
@@ -121,9 +120,7 @@ def client(operator):
 
 
 def png(width=60):
-    stream = BytesIO()
-    Image.new("RGB", (width, 90), "purple").save(stream, "PNG")
-    return stream.getvalue()
+    return pyvips.Image.black(width, 90, bands=3).pngsave_buffer()
 
 
 def test_image_failure_preserves_card_and_reseed_keeps_changes(client):
@@ -134,9 +131,12 @@ def test_image_failure_preserves_card_and_reseed_keeps_changes(client):
     result = client.put(IMAGE_URL + "?version=2", headers=HEADERS, content=png())
     assert result.status_code == 200
     saved = client.get(IMAGE_URL).content
-    with Image.open(BytesIO(saved)) as image:
-        assert image.format == "WEBP"
-    for data, code in [(b"bad", 422), (png(80), 422), (b"x" * (5 * 1024 * 1024 + 1), 413)]:
+    image = pyvips.Image.webpload_buffer(saved)
+    assert (image.width, image.height) == (60, 90)
+    assert not image.get_typeof("exif-data")
+    frame = pyvips.Image.black(60, 90, bands=3)
+    animation = frame.join(frame.invert(), "vertical").webpsave_buffer(page_height=90)
+    for data, code in [(b"bad", 422), (png(80), 422), (animation, 422), (b"x" * (5 * 1024 * 1024 + 1), 413)]:
         assert client.put(IMAGE_URL + "?version=3", headers=HEADERS, content=data).status_code == code
     assert client.put(IMAGE_URL + "?version=2", headers=HEADERS, content=png()).status_code == 409
     client.portal.call(initialize_deck, client.app.state.engine)
