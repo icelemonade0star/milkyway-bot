@@ -126,7 +126,7 @@ function updateSelection() {
         return item;
     }));
     byId("picked").scrollTop = byId("picked").scrollHeight;
-    byId("undo").disabled = !selected.length;
+    byId("undo").disabled = byId("clear").disabled = !selected.length;
     byId("random").disabled = full;
     byId("next").disabled = !full;
     for (const [i, slot] of slots.entries()) {
@@ -247,6 +247,7 @@ byId("next").onclick = () => {
         button.onclick = () => reveal(button);
         spread.append(button);
     }
+    byId("reveal").disabled = false;
     show("reading");
     refreshReading();
 };
@@ -259,7 +260,7 @@ byId("reveal").onclick = async () => {
     for (let i = 0; i < pending.length && current === round; i += 4) {
         await Promise.all(pending.slice(i, i + 4).map(reveal));
     }
-    byId("reveal").disabled = false;
+    if (current === round) byId("reveal").disabled = false;
 };
 byId("large").onclick = byId("close").onclick = () => byId("zoom").close();
 byId("reset").onclick = () => {
@@ -269,7 +270,20 @@ byId("reset").onclick = () => {
     byId("spread").replaceChildren();
     show("setup");
 };
-byId("again").onclick = shuffle;
+byId("clear").onclick = byId("redraw").onclick = () => {
+    // 공개 중인 요청은 무시하고 기존 번호와 카드 방향을 그대로 둔다.
+    round++;
+    selected.length = 0;
+    byId("position").textContent = "—";
+    byId("spread").replaceChildren();
+    byId("large").replaceChildren();
+    updateSelection();
+    if (byId("picking").hidden) {
+        arrange();
+        show("picking");
+    }
+};
+byId("reshuffle").onclick = byId("again").onclick = shuffle;
 if (document.fullscreenEnabled) {
     byId("fullscreen").hidden = false;
     byId("fullscreen").onclick = async () => {

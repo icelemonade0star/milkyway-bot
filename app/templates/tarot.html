@@ -39,7 +39,7 @@
           <button type="button" id="more" aria-label="한 장 늘리기">+</button>
         </div>
       </fieldset>
-      <label class="toggle">역방향 포함<input id="reverse" type="checkbox" role="switch"></label>
+      <label class="toggle">역방향 포함<input id="reverse" type="checkbox" role="switch" checked></label>
       <button class="primary" id="shuffle" disabled>카드 섞기</button>
     </form>
   </section>
@@ -52,6 +52,10 @@
       <ol id="picked"></ol>
       <div class="actions">
         <button id="undo">되돌리기</button>
+        <button id="clear">선택 초기화</button>
+      </div>
+      <div class="actions">
+        <button id="reshuffle">다시 섞기</button>
         <button id="random">무작위 뽑기</button>
       </div>
       <button class="primary" id="next">선택 완료</button>
@@ -61,6 +65,7 @@
     <h2 id="instruction" role="status"></h2>
     <div id="spread" class="art"></div>
     <div class="actions">
+      <button id="redraw">선택 초기화</button>
       <button id="again">다시 섞기</button>
       <button id="reveal" class="primary">모두 공개</button>
     </div>

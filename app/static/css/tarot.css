@@ -63,28 +63,23 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 .toggle input:checked { background:#9b72df }
 .toggle input:checked::before { transform:translateX(18px) }
 #picking { min-height:82dvh; display:grid; grid-template-columns:minmax(0,1fr) clamp(222px,19vw,310px); align-items:center; gap:3vw }
-#rows { display:grid; align-content:center; gap:clamp(15px,2.8dvh,32px); padding:20px 0 }
+#rows { display:grid; align-content:center; gap:clamp(15px,2.8dvh,32px); padding:12px 0 }
 .row { display:flex; justify-content:center; container-type:inline-size }
 .slot {
-  --w:min(11cqw,calc(43dvh / var(--rows)),160px); --step:min(calc((100cqw - var(--w)) / var(--gaps)),var(--w) + 8px);
-  flex:none; width:var(--step); padding:0; border:0; background:none; text-align:left; position:relative;
+  --raise:clamp(10px,1.8dvh,19px); --w:min(11cqw,calc(40dvh / var(--rows)),160px); --step:min(calc((100cqw - var(--w)) / var(--gaps)),var(--w) + 8px);
+  flex:none; width:var(--step); padding:0; border:0; background:none; text-align:left; position:relative; isolation:isolate;
 }
 .slot:last-child { width:var(--w) }
-.slot span { display:block; font:550 clamp(12px,1.1vw,19px)/1.6 system-ui; color:#e4dcf6; text-align:center; width:var(--step); padding-bottom:5px }
+.slot span { display:block; font:550 clamp(12px,1.1vw,19px)/1.6 system-ui; color:#e4dcf6; text-align:center; width:var(--step); padding-bottom:calc(var(--raise) + 4px) }
 .slot:last-child span { width:100% }
-.slot:nth-child(5n) span { color:var(--gold); font-weight:800 }
-.slot canvas { width:var(--w); box-shadow:-3px 3px 7px #08051f9c; transition:transform .18s,filter .18s }
-.slot:is(:hover,:focus-visible)[aria-disabled=false] { background:none; z-index:2 }
-.slot:is(:hover,:focus-visible)[aria-disabled=false] canvas { transform:translateY(-9%); filter:drop-shadow(0 0 6px #ffdda7aa) }
-.slot:is(:hover,:focus-visible)[aria-disabled=false] span { color:var(--gold); transform:translateY(-45%) scale(1.24) }
-.slot:disabled { opacity:1 }
-.slot:disabled canvas { visibility:hidden }
-.slot:disabled::after {
-  content:"✓"; position:absolute; inset:29px 2px 0; display:grid; place-items:center; font-size:18px;
-  color:var(--gold); background:#1a1537; border:1px dashed #ffd79596; border-radius:6px;
-}
+.slot canvas { width:var(--w); box-shadow:-3px 3px 7px #08051f9c }
+.slot span,.slot canvas { transform:translateY(var(--lift,0)); transition:transform .18s,filter .18s,color .18s }
+.slot:is(:hover,:focus-visible)[aria-disabled=false] { --lift:-5px; background:none }
+.slot:is(:hover,:focus-visible)[aria-disabled=false] span { color:var(--gold) }
 .slot[aria-disabled=true] { cursor:default; background:transparent }
-.slot:disabled span { color:var(--gold); border-bottom:2px solid; padding-bottom:3px }
+.slot:disabled { --lift:calc(-1 * var(--raise)); opacity:1 }
+.slot:disabled span { color:var(--gold); font-weight:800; text-shadow:0 0 9px #ffcb6180 }
+.slot:disabled canvas { outline:2px solid #ffcd70; outline-offset:-2px; filter:brightness(1.12) }
 aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 .cursor { color:var(--gold); padding:6px 0 14px; border-bottom:1px solid var(--line); margin-bottom:18px }
 #position { font:normal 54px Georgia,serif }
@@ -92,6 +87,8 @@ aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 #picked { min-height:56px; margin:12px 0; display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-height:20dvh; overflow:auto; list-style:none }
 #picked li { color:var(--gold); background:#413466; border-radius:9px; min-width:36px; line-height:36px; height:36px }
 aside button { flex:1; font-size:14px; padding:10px 4px }
+aside .actions + .actions { margin-top:8px }
+#reading .actions { justify-content:center; flex-wrap:wrap }
 #next { width:100%; margin-top:10px; font-size:16px }
 #reading { min-height:82dvh; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:4dvh }
 #instruction { color:#eee4ff; font-size:clamp(15px,1.5vw,22px); font-weight:500 }
@@ -116,7 +113,7 @@ aside button { flex:1; font-size:14px; padding:10px 4px }
 @media (max-width:780px) {
   #picking { display:flex; flex-direction:column; justify-content:center; gap:8px }
   #rows { width:100%; gap:12px }
-  .slot { --w:min(19cqw,98px); --step:min(calc((100cqw - var(--w)) / var(--gaps)),var(--w) + 4px) }
+  .slot { --raise:9px; --w:min(19cqw,98px); --step:min(calc((100cqw - var(--w)) / var(--gaps)),var(--w) + 4px) }
   .slot span { font-size:14px }
   aside { position:sticky; bottom:8px; padding:12px; width:100%; display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; z-index:3 }
   aside small,.cursor { display:none }
@@ -124,8 +121,10 @@ aside button { flex:1; font-size:14px; padding:10px 4px }
   #picked { margin:0; min-height:26px; max-height:64px }
   #picked li { line-height:26px; height:26px; min-width:26px; font-size:14px }
   aside .actions { gap:4px }
+  aside .actions + .actions { margin:0 }
+  #reading .actions button { padding:10px; font-size:14px }
   aside .actions button { font-size:clamp(11px,3.3vw,14px); padding:10px 0; white-space:nowrap }
-  #next { margin:0; padding:10px }
+  #next { grid-column:1/-1; margin:0; padding:10px }
   #options { font-size:14px }
   .draw { width:min(44cqw,34dvh); font-size:14px }
   .draw:only-child { width:min(80cqw,40dvh) }
