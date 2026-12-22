@@ -93,7 +93,8 @@ aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 #picked { min-height:56px; margin:12px 0; display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-height:20dvh; overflow:auto; list-style:none }
 #picked li { color:var(--gold); background:#413466; border-radius:9px; min-width:36px; line-height:36px; height:36px }
 aside button { flex:1; font-size:14px; padding:10px 4px }
-aside .actions + .actions { margin-top:8px }
+aside .actions { flex-wrap:wrap; gap:8px }
+#random { flex-basis:100% }
 aside .toggle { justify-content:space-between; margin-top:10px; min-height:40px }
 #reading .actions { justify-content:center; flex-wrap:wrap }
 #next { width:100%; margin-top:10px; font-size:16px }
@@ -127,8 +128,8 @@ aside .toggle { justify-content:space-between; margin-top:10px; min-height:40px 
   aside h2 { font-size:15px }
   #picked { margin:0; min-height:26px; max-height:64px }
   #picked li { line-height:26px; height:26px; min-width:26px; font-size:14px }
-  aside .actions { gap:4px }
-  aside .actions + .actions { margin:0 }
+  aside .actions { grid-column:1/-1; gap:4px }
+  #random { flex-basis:0 }
   #reading .actions button { padding:10px; font-size:14px }
   aside .actions button { font-size:clamp(11px,3.3vw,14px); padding:10px 0; white-space:nowrap }
   aside .toggle { margin:0; font-size:clamp(12px,3.5vw,15px); gap:4px; justify-content:center }

@@ -126,7 +126,7 @@ function updateSelection() {
         return item;
     }));
     byId("picked").scrollTop = byId("picked").scrollHeight;
-    byId("undo").disabled = byId("clear").disabled = !selected.length;
+    byId("clear").disabled = !selected.length;
     byId("random").disabled = full;
     byId("next").disabled = !full;
     for (const [i, slot] of slots.entries()) {
@@ -195,7 +195,6 @@ byId("options").onsubmit = e => {
     e.preventDefault();
     if (backArt && !byId("options").inert) shuffle();
 };
-byId("undo").onclick = () => { selected.pop(); updateSelection(); };
 byId("random").onclick = () => {
     const remaining = order.map((_, i) => i).filter(i => !selected.includes(i));
     selected.push(...shuffled(remaining).slice(0, limit - selected.length));
