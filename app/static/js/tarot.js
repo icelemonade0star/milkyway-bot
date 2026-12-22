@@ -145,7 +145,7 @@ function deal() {
     limit = amount.valueAsNumber;
     selected.length = 0;
     slots.length = 0;
-    byId("position").textContent = "—";
+    byId("position").textContent = "";
     for (const index of order.keys()) {
         const slot = document.createElement("button");
         slot.className = "slot";
@@ -153,7 +153,11 @@ function deal() {
         const number = document.createElement("span");
         number.textContent = index + 1;
         slot.append(number, paint(backArt, 224));
-        slot.onpointerenter = slot.onfocus = () => { byId("position").textContent = index + 1; };
+        slot.onpointerenter = slot.onfocus = () => { byId("position").textContent = number.textContent; };
+        slot.onpointerleave = slot.onblur = () => {
+            const position = byId("position");
+            if (position.textContent === number.textContent) position.textContent = "";
+        };
         slot.onclick = () => {
             const position = selected.indexOf(index);
             if (position === -1) selected.push(index);
@@ -277,7 +281,7 @@ function clearSelection() {
     // 공개 중인 요청은 무시하고 기존 번호와 카드 방향을 그대로 둔다.
     round++;
     selected.length = 0;
-    byId("position").textContent = "—";
+    byId("position").textContent = "";
     byId("spread").replaceChildren();
     byId("large").replaceChildren();
     updateSelection();

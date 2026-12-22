@@ -269,6 +269,9 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator(".slot")).to_have_count(78)
         for number in (7, 24, 37):
             page.get_by_role("button", name=f"{number}번 카드", exact=True).click()
+        expect(page.locator("#position")).to_have_text("37")
+        page.locator("#deckName").hover()
+        expect(page.locator("#position")).to_be_empty()
         expect(page.locator("#picked li")).to_have_text(["7", "24", "37"])
         card24 = page.get_by_role("button", name="24번 카드", exact=True)
         expect(page.locator(".slot").first).to_be_disabled()

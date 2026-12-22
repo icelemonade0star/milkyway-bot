@@ -87,7 +87,8 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 .slot[aria-pressed=true] canvas { outline:2px solid #ffcd70; outline-offset:-2px; filter:brightness(1.12) }
 aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 .cursor { color:var(--gold); padding:6px 0 14px; border-bottom:1px solid var(--line); margin-bottom:18px }
-#position { font:normal 54px Georgia,serif }
+#position { display:block; height:64px; font:normal 54px/64px Georgia,serif }
+#position:not(:empty)::after { content:" 번"; font:16px system-ui }
 #progress { color:var(--gold); margin-left:5px; font-weight:500 }
 #picked { min-height:56px; margin:12px 0; display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-height:20dvh; overflow:auto; list-style:none }
 #picked li { color:var(--gold); background:#413466; border-radius:9px; min-width:36px; line-height:36px; height:36px }
