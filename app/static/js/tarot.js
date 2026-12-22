@@ -117,20 +117,52 @@ function arrange() {
 
 smallScreen.onchange = () => { if (!byId("picking").hidden) arrange(); };
 
+function toggleSelection(index) {
+    const position = selected.indexOf(index);
+    if (position === -1) selected.push(index);
+    else selected.splice(position, 1);
+    updateSelection();
+}
+
+function pickedItem(index, position) {
+    const slot = slots[index];
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.textContent = index + 1;
+    button.setAttribute("aria-label", (index + 1) + "번 카드 선택 취소");
+    const highlight = active => {
+        button.classList.toggle("highlight", active);
+        slot.classList.toggle("highlight", active);
+    };
+    button.onpointerenter = e => { if (e.pointerType !== "touch") highlight(true); };
+    button.onpointerleave = () => highlight(button.matches(":focus-visible"));
+    button.onfocus = () => { if (button.matches(":focus-visible")) highlight(true); };
+    button.onblur = () => highlight(false);
+    button.onclick = e => {
+        toggleSelection(index);
+        if (e.detail === 0) {
+            const buttons = byId("picked").querySelectorAll("button");
+            (buttons[position] || buttons[position - 1] || slot).focus();
+        }
+    };
+    item.append(button);
+    return item;
+}
+
 function updateSelection() {
     const full = selected.length === limit;
     byId("progress").textContent = selected.length + " / " + limit;
-    byId("picked").replaceChildren(...selected.map(index => {
-        const item = document.createElement("li");
-        item.textContent = index + 1;
-        return item;
-    }));
-    byId("picked").scrollTop = byId("picked").scrollHeight;
+    const list = byId("picked");
+    const added = selected.length > list.childElementCount;
+    const scrollTop = list.scrollTop;
+    list.replaceChildren(...selected.map(pickedItem));
+    list.scrollTop = added ? list.scrollHeight : scrollTop;
     byId("clear").disabled = !selected.length;
     byId("random").disabled = full;
     byId("next").disabled = !full;
     for (const [i, slot] of slots.entries()) {
         const picked = selected.includes(i);
+        slot.classList.remove("highlight");
         slot.setAttribute("aria-pressed", picked);
         slot.disabled = full && !picked;
     }
@@ -158,12 +190,7 @@ function deal() {
             const position = byId("position");
             if (position.textContent === number.textContent) position.textContent = "";
         };
-        slot.onclick = () => {
-            const position = selected.indexOf(index);
-            if (position === -1) selected.push(index);
-            else selected.splice(position, 1);
-            updateSelection();
-        };
+        slot.onclick = () => toggleSelection(index);
         slots.push(slot);
     }
     updateSelection();
