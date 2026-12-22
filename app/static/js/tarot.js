@@ -136,8 +136,12 @@ function updateSelection() {
     }
 }
 
-function deal() {
+function shuffleOrder() {
     order = shuffled(pool).map(card => ({card, inverted: byId("reverse").checked && Math.random() < 0.5}));
+}
+
+function deal() {
+    shuffleOrder();
     limit = amount.valueAsNumber;
     selected.length = 0;
     slots.length = 0;
@@ -171,8 +175,6 @@ function deal() {
 
 async function shuffle() {
     const current = ++round;
-    show("setup");
-    byId("spread").replaceChildren();
     byId("options").inert = true;
     if (!reduced.matches) {
         await Promise.all(Array.from(byId("fan").children, (canvas, i) => canvas.animate([
@@ -271,7 +273,7 @@ byId("reset").onclick = () => {
     byId("spread").replaceChildren();
     show("setup");
 };
-byId("clear").onclick = byId("redraw").onclick = () => {
+function clearSelection() {
     // 공개 중인 요청은 무시하고 기존 번호와 카드 방향을 그대로 둔다.
     round++;
     selected.length = 0;
@@ -283,8 +285,50 @@ byId("clear").onclick = byId("redraw").onclick = () => {
         arrange();
         show("picking");
     }
-};
-byId("reshuffle").onclick = byId("again").onclick = shuffle;
+}
+
+async function reshuffle() {
+    const table = byId("picking");
+    if (table.inert) return;
+    clearSelection();
+    shuffleOrder();
+    if (reduced.matches) return;
+
+    // 번호와 버튼 위치는 고정하고, 뒷면만 모아 두 묶음으로 섞는다.
+    const rows = byId("rows");
+    rows.getAnimations({subtree:true}).forEach(animation => animation.cancel());
+    table.inert = true;
+    try {
+        const bounds = rows.getBoundingClientRect();
+        const bottom = smallScreen.matches ? table.querySelector("aside").getBoundingClientRect().top : innerHeight;
+        const centerX = bounds.left + bounds.width / 2;
+        const centerY = (Math.max(0, bounds.top) + Math.min(bounds.bottom, bottom)) / 2;
+        const cards = slots.map(slot => slot.querySelector("canvas"));
+        const positions = cards.map(card => card.getBoundingClientRect());
+        const moves = cards.map((card, i) => {
+            const rect = positions[i];
+            const dx = centerX - rect.left - rect.width / 2;
+            const dy = centerY - rect.top - rect.height / 2;
+            const side = i % 2 ? 1 : -1;
+            const stack = (offset, shift, angle) => ({
+                offset,
+                transform: `translate(${dx + rect.width * shift * side}px, ${dy}px) rotate(${angle * side}deg)`,
+                easing: "ease-in-out",
+            });
+            return card.animate([
+                {transform:"none", easing:"ease-in-out"},
+                stack(0.29, 0, 0), stack(0.43, 0.58, 6), stack(0.58, -0.4, -5), stack(0.71, 0, 0),
+                {transform:"none"},
+            ], 1150).finished;
+        });
+        await Promise.allSettled(moves);
+    } finally {
+        table.inert = false;
+    }
+}
+
+byId("clear").onclick = byId("redraw").onclick = clearSelection;
+byId("reshuffle").onclick = byId("again").onclick = reshuffle;
 if (document.fullscreenEnabled) {
     byId("fullscreen").hidden = false;
     byId("fullscreen").onclick = async () => {

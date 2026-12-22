@@ -260,8 +260,12 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator(".slot[aria-pressed=true]")).to_have_count(0)
         expect(page.locator("#next")).to_be_disabled()
         page.locator("#random").click()
+        page.emulate_media(reduced_motion="no-preference")
         page.locator("#reshuffle").click()
+        expect(page.locator("#picking aside")).to_be_visible()
+        expect(page.locator("#setup")).to_be_hidden()
         expect(page.locator("#picked li")).to_have_count(0)
+        page.emulate_media(reduced_motion="reduce")
         expect(page.locator(".slot")).to_have_count(78)
         for number in (7, 24, 37):
             page.get_by_role("button", name=f"{number}번 카드", exact=True).click()

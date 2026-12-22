@@ -64,6 +64,9 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 .toggle input:checked::before { transform:translateX(18px) }
 #picking { min-height:82dvh; display:grid; grid-template-columns:minmax(0,1fr) clamp(222px,19vw,310px); align-items:center; gap:3vw }
 #rows { display:grid; align-content:center; gap:clamp(15px,2.8dvh,32px); padding:12px 0 }
+#picking[inert] #rows { overflow:clip; overflow-clip-margin:8px }
+#picking[inert] .slot span { visibility:hidden }
+#picking[inert] .slot canvas { transition:none }
 .row { display:flex; justify-content:center; container-type:inline-size }
 .slot {
   --raise:clamp(10px,1.8dvh,19px); --w:min(11cqw,calc(40dvh / var(--rows)),160px); --step:min(calc((100cqw - var(--w)) / var(--gaps)),var(--w) + 8px);
@@ -71,7 +74,6 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 }
 .slot:last-child { width:var(--w) }
 .slot span { display:block; font:550 clamp(12px,1.1vw,19px)/1.6 system-ui; color:#e4dcf6; text-align:center; width:var(--step); padding-bottom:calc(var(--raise) + 4px) }
-.slot:last-child span { width:100% }
 .slot canvas { width:var(--w); box-shadow:-3px 3px 7px #08051f9c }
 .slot span,.slot canvas { transform:translateY(var(--lift,0)); transition:transform .18s,filter .18s,color .18s }
 .slot:disabled { opacity:1 }
