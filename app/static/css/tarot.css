@@ -65,7 +65,7 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 #picking { min-height:82dvh; display:grid; grid-template-columns:minmax(0,1fr) clamp(222px,19vw,310px); align-items:center; gap:3vw }
 #rows { display:grid; align-content:center; gap:clamp(15px,2.8dvh,32px); padding:12px 0 }
 #picking[inert] #rows { overflow:clip; overflow-clip-margin:8px }
-#picking[inert] .slot span { visibility:hidden }
+#picking[inert] .slot span, #picking:has(#showNumbers:not(:checked)) .slot span { visibility:hidden }
 #picking[inert] .slot canvas { transition:none }
 .row { display:flex; justify-content:center; container-type:inline-size }
 .slot {
@@ -94,6 +94,7 @@ aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 #picked li { color:var(--gold); background:#413466; border-radius:9px; min-width:36px; line-height:36px; height:36px }
 aside button { flex:1; font-size:14px; padding:10px 4px }
 aside .actions + .actions { margin-top:8px }
+aside .toggle { justify-content:space-between; margin-top:10px; min-height:40px }
 #reading .actions { justify-content:center; flex-wrap:wrap }
 #next { width:100%; margin-top:10px; font-size:16px }
 #reading { min-height:82dvh; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:4dvh }
@@ -130,7 +131,8 @@ aside .actions + .actions { margin-top:8px }
   aside .actions + .actions { margin:0 }
   #reading .actions button { padding:10px; font-size:14px }
   aside .actions button { font-size:clamp(11px,3.3vw,14px); padding:10px 0; white-space:nowrap }
-  #next { grid-column:1/-1; margin:0; padding:10px }
+  aside .toggle { margin:0; font-size:clamp(12px,3.5vw,15px); gap:4px; justify-content:center }
+  #next { margin:0; padding:10px }
   #options { font-size:14px }
   .draw { width:min(44cqw,34dvh); font-size:14px }
   .draw:only-child { width:min(80cqw,40dvh) }

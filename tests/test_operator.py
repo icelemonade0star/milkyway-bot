@@ -255,6 +255,12 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator("#reverse")).to_be_checked()
         page.locator("#shuffle").click()
         expect(page.locator(".row")).to_have_count(3)
+        numbers = page.get_by_role("switch", name="카드 번호 표시")
+        first_number = page.locator(".slot span").first
+        expect(numbers).not_to_be_checked()
+        expect(first_number).to_be_hidden()
+        numbers.click()
+        expect(first_number).to_be_visible()
         page.locator(".slot").first.click()
         page.locator("#clear").click()
         expect(page.locator(".slot[aria-pressed=true]")).to_have_count(0)
@@ -267,6 +273,9 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator("#picked li")).to_have_count(0)
         page.emulate_media(reduced_motion="reduce")
         expect(page.locator(".slot")).to_have_count(78)
+        expect(first_number).to_be_visible()
+        numbers.click()
+        expect(first_number).to_be_hidden()
         for number in (7, 24, 37):
             page.get_by_role("button", name=f"{number}번 카드", exact=True).click()
         expect(page.locator("#position")).to_have_text("37")
