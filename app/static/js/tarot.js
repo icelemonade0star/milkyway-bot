@@ -130,9 +130,9 @@ function updateSelection() {
     byId("random").disabled = full;
     byId("next").disabled = !full;
     for (const [i, slot] of slots.entries()) {
-        slot.disabled = selected.includes(i);
-        slot.setAttribute("aria-disabled", slot.disabled || full);
-        slot.tabIndex = full ? -1 : 0;
+        const picked = selected.includes(i);
+        slot.setAttribute("aria-pressed", picked);
+        slot.disabled = full && !picked;
     }
 }
 
@@ -151,8 +151,9 @@ function deal() {
         slot.append(number, paint(backArt, 224));
         slot.onpointerenter = slot.onfocus = () => { byId("position").textContent = index + 1; };
         slot.onclick = () => {
-            if (selected.length >= limit) return;
-            selected.push(index);
+            const position = selected.indexOf(index);
+            if (position === -1) selected.push(index);
+            else selected.splice(position, 1);
             updateSelection();
         };
         slots.push(slot);

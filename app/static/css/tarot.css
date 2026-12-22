@@ -74,12 +74,15 @@ legend,aside small { color:var(--soft); padding:0; font-size:14px; margin-bottom
 .slot:last-child span { width:100% }
 .slot canvas { width:var(--w); box-shadow:-3px 3px 7px #08051f9c }
 .slot span,.slot canvas { transform:translateY(var(--lift,0)); transition:transform .18s,filter .18s,color .18s }
-.slot:is(:hover,:focus-visible)[aria-disabled=false] { --lift:-5px; background:none }
-.slot:is(:hover,:focus-visible)[aria-disabled=false] span { color:var(--gold) }
-.slot[aria-disabled=true] { cursor:default; background:transparent }
-.slot:disabled { --lift:calc(-1 * var(--raise)); opacity:1 }
-.slot:disabled span { color:var(--gold); font-weight:800; text-shadow:0 0 9px #ffcb6180 }
-.slot:disabled canvas { outline:2px solid #ffcd70; outline-offset:-2px; filter:brightness(1.12) }
+.slot:disabled { opacity:1 }
+.slot:hover:enabled { background:none }
+@media (hover:hover) {
+  .slot:hover:enabled[aria-pressed=false] { --lift:-5px }
+  .slot:hover:enabled[aria-pressed=false] span { color:var(--gold) }
+}
+.slot[aria-pressed=true] { --lift:calc(-1 * var(--raise)) }
+.slot[aria-pressed=true] span { color:var(--gold); font-weight:800; text-shadow:0 0 9px #ffcb6180 }
+.slot[aria-pressed=true] canvas { outline:2px solid #ffcd70; outline-offset:-2px; filter:brightness(1.12) }
 aside { padding:clamp(15px,1.7vw,28px); text-align:center }
 .cursor { color:var(--gold); padding:6px 0 14px; border-bottom:1px solid var(--line); margin-bottom:18px }
 #position { font:normal 54px Georgia,serif }
