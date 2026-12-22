@@ -19,3 +19,6 @@ DECK = {f"major-{index:02}": pair for index, pair in enumerate(MAJOR)}
 for suit, name in SUITS.items():
     for index, (rank, english) in enumerate(RANKS, 1):
         DECK[f"{suit}-{index:02}"] = (f"{name} {rank}", f"{english} OF {suit.upper()}")
+
+# 공통 뒷면도 같은 저장·교체 절차를 사용하되 추첨 대상에서는 제외한다.
+ASSETS = {**DECK, "back": ("공통 뒷면", "CARD BACK")}

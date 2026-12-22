@@ -17,6 +17,7 @@ from app.core import config, security
 from app.core.database import get_async_db
 from app.features.operator.cards import initialize_deck
 from app.features.operator.router import operator_router
+from app.features.operator.tarot import tarot_router
 
 SITE = "https://test.local"
 HEADERS = {"Origin": SITE, "X-Operator-Request": "1"}
@@ -113,6 +114,7 @@ def client(operator):
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(operator_router)
+    app.include_router(tarot_router)
     app.mount("/static", StaticFiles(directory=str(config.STATIC_DIR)))
     with TestClient(app, base_url=SITE) as client:
         client.cookies.set("dashboard_session", operator)
@@ -124,7 +126,7 @@ def png(width=60):
 
 
 def test_image_failure_preserves_card_and_reseed_keeps_changes(client):
-    card = {"name": "수정본", "english": "Knight", "upright": "하나", "reversed": "둘", "active": True, "version": 1}
+    card = {"name": "수정본", "english": "Knight", "active": True, "version": 1}
     path = "/operator/tarot/cups-12"
     assert client.patch(path, headers=HEADERS, json=card).status_code == 200
     assert client.patch(path, headers=HEADERS, json=card).status_code == 409
@@ -182,15 +184,107 @@ def test_operator_browser_batch_retry_and_edit(client):
         page.locator("#query").fill("나이트")
         expect(page.locator(".card")).to_have_count(1)
         page.locator(".card").click()
-        page.locator("[name=upright]").fill("테스트 정방향")
-        page.locator("[name=reversed]").fill("테스트 역방향")
+        page.locator("[name=name]").fill("컵 나이트 수정")
         page.locator("#active").check()
         page.get_by_role("button", name="저장").click()
         expect(page.locator("#editor")).not_to_be_visible()
         page.reload()
         expect(page.locator("#imageCount")).to_have_text("2 / 78")
-        expect(page.locator("#textCount")).to_have_text("1 / 78")
+        expect(page.get_by_text("컵 나이트 수정", exact=True)).to_be_visible()
         expect(page.locator("#activeCount")).to_have_text("1 / 78")
-        page.locator("#missing").select_option("text")
+        page.locator("#missing").select_option("off")
         expect(page.locator(".card")).to_have_count(77)
+        browser.close()
+
+
+def publish(client, keys):
+    for key in [*keys, "back"]:
+        response = client.put(f"/operator/tarot/images/{key}?version=1&activate=true", headers=HEADERS, content=png())
+        assert response.status_code == 200
+        if key == "back":
+            assert not response.json()["active"]
+    assert not client.get("/tarot").context["deck"]
+    body = {"name": "공통 뒷면", "english": "CARD BACK", "version": 2, "active": True}
+    assert client.patch("/operator/tarot/back", headers=HEADERS, json=body).status_code == 200
+
+
+def test_public_table_only_serves_published_versions(client):
+    publish(client, ["major-00"])
+    assert client.put(IMAGE_URL + "?version=1", headers=HEADERS, content=png()).status_code == 200
+    art = "/tarot/art/major-00/2"
+    headers = {"X-Tarot-Table": "1"}
+    session = client.cookies.get("dashboard_session")
+    client.cookies.clear()
+    page = client.get("/tarot")
+    assert page.context["deck"] == [{"id": "major-00", "name": "바보", "version": 2}]
+    assert client.get("/operator").status_code == 401
+    assert client.get(art).status_code == 404
+    assert client.get(art, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code == 404
+    assert client.get("/tarot/art/cups-12/2", headers=headers).status_code == 404
+    assert client.get("/tarot/art/major-00/1", headers=headers).status_code == 404
+    response = client.get(art, headers=headers)
+    assert response.headers["content-type"] == "image/webp"
+    assert "no-store" in response.headers["cache-control"]
+    assert session
+    client.cookies.set("dashboard_session", session)
+    body = {"name": "공통 뒷면", "english": "CARD BACK", "version": 3, "active": False}
+    assert client.patch("/operator/tarot/back", headers=HEADERS, json=body).status_code == 200
+    assert client.get(art, headers=headers).status_code == 404
+    assert not client.get("/tarot").context["deck"]
+
+
+def test_browser_draw_and_reveal(client):
+    from app.features.operator.deck import DECK
+    publish(client, DECK)
+    client.cookies.clear()
+    fetched = []
+
+    def handle(route: Route):
+        request = route.request
+        if "/art/" in request.url:
+            fetched.append(request.url)
+        response = client.get(request.url, headers=request.headers)
+        route.fulfill(status=response.status_code, body=response.content,
+                      content_type=response.headers["content-type"])
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
+        page.route("**/*", handle)
+        page.goto(SITE + "/tarot")
+        page.locator("#shuffle").click()
+        expect(page.locator(".row")).to_have_count(3)
+        expect(page.locator(".slot")).to_have_count(78)
+        for number in (7, 24, 37):
+            page.get_by_role("button", name=f"{number}번 카드", exact=True).click()
+        expect(page.locator("#picked li")).to_have_text(["7", "24", "37"])
+        expect(page.locator(".slot").nth(6)).to_be_disabled()
+        page.locator("#undo").click()
+        expect(page.locator("#next")).to_be_disabled()
+        page.locator("#random").click()
+        page.locator("#next").click()
+        assert len(fetched) == 1 and "/back/" in fetched[0]
+        expect(page.locator(".hidden-card")).to_have_count(3)
+        page.locator(".draw").first.click()
+        expect(page.locator(".hidden-card")).to_have_count(2)
+        page.locator(".draw").first.click()
+        expect(page.locator("#zoom")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator("#reveal").click()
+        expect(page.locator(".hidden-card")).to_have_count(0)
+        assert len(set(fetched)) == len(fetched) == 4
+        page.locator("#reset").click()
+        page.get_by_text("메이저", exact=False).click()
+        page.locator("#amount").fill("1")
+        page.locator("#shuffle").click()
+        expect(page.locator(".row")).to_have_count(1)
+        expect(page.locator(".slot")).to_have_count(22)
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator(".row")).to_have_count(3)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(".slot").first.click()
+        page.locator("#next").click()
+        expect(page.locator(".draw")).to_have_count(1)
+        page.locator("#again").click()
+        expect(page.locator("#picked li")).to_have_count(0)
         browser.close()

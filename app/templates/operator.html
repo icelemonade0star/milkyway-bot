@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/operator.css">
   <script id="deck" type="application/json">{{ cards|tojson }}</script>
+  <script id="back" type="application/json">{{ back|tojson }}</script>
   <script defer src="/static/js/operator.js"></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
     <div class="wrap bar">
       <strong><span aria-hidden="true">✦</span> 밀키웨이 봇 <small>운영자</small></strong>
       <nav>
+        <a href="/tarot" target="_blank" rel="noopener">타로 뽑기 ↗</a>
         {% if not session.operator_only %}<a href="/auth/dashboard">대시보드</a>{% endif %}
         <a href="/auth/dashboard/logout">로그아웃</a>
       </nav>
@@ -24,14 +26,14 @@
     <section class="hero">
       <div>
         <h1>타로카드 관리</h1>
-        <p>카드를 선택해 이미지와 정·역방향 해석을 관리하세요.</p>
+        <p>뒷면에서 공개를 켜면 이미지가 등록된 활성 카드가 누구에게나 보여요.</p>
       </div>
       <button id="choose" class="primary">＋ 이미지 일괄 등록</button>
       <input type="file" id="batch" accept="image/png,image/webp,image/jpeg" multiple hidden>
     </section>
     <dl class="totals">
       <div><dt>이미지 등록</dt><dd id="imageCount"></dd></div>
-      <div><dt>해석 완료</dt><dd id="textCount"></dd></div>
+      <div><dt>공통 뒷면 · 공개 설정</dt><dd><button id="editBack"></button></dd></div>
       <div><dt>활성 카드</dt><dd id="activeCount"></dd></div>
     </dl>
     <div class="filters">
@@ -45,7 +47,7 @@
         <input type="search" id="query" placeholder="카드명 또는 ID 검색" aria-label="카드 검색">
         <select id="missing" aria-label="등록 상태">
           <option value="">모든 상태</option><option value="image">이미지 없음</option>
-          <option value="text">해석 미완료</option><option value="off">비활성</option>
+          <option value="off">비활성</option>
         </select>
       </div>
     </div>
@@ -66,9 +68,7 @@
         <div class="fields">
           <label>한글 이름<input name="name" maxlength="64" required></label>
           <label>영문 이름<input name="english" maxlength="100" required></label>
-          <label>정방향 해석<textarea name="upright" rows="4" maxlength="2000"></textarea></label>
-          <label>역방향 해석<textarea name="reversed" rows="4" maxlength="2000"></textarea></label>
-          <label><input id="active" type="checkbox"> 카드 활성화</label>
+          <label><input id="active" type="checkbox"> <span id="activeLabel"></span></label>
         </div>
       </div>
       <p id="editError" role="alert"></p>
@@ -77,8 +77,10 @@
   </dialog>
   <dialog id="importer" aria-labelledby="batchTitle">
     <div class="bar"><h2 id="batchTitle">이미지 일괄 등록</h2><button data-close aria-label="닫기">✕</button></div>
-    <p>파일명으로 카드를 연결해요. 예시 <code>major-00.png</code>, <code>cups-12.png</code></p>
+    <p>파일명으로 카드를 연결해요. 예시 <code>major-00.png</code>, <code>cups-12.png</code>, <code>back.png</code></p>
     <p>PNG · JPEG · WebP / 2:3 비율 / 최대 5 MiB, 400만 화소</p>
+    <label><input type="checkbox" id="activateBatch"> 등록에 성공한 앞면을 활성화</label>
+    <p>뒷면 공개는 상단의 공통 뒷면에서 설정하세요. 이미 공개한 카드를 교체하면 바로 반영됩니다.</p>
     <p id="progress" role="status"></p>
     <ul id="queue"></ul>
     <footer><button data-close>닫기</button><button class="primary" id="send">등록 시작</button></footer>

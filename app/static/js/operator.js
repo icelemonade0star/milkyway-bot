@@ -5,7 +5,9 @@ const deck = JSON.parse(el("deck").textContent);
 const editor = el("editor");
 const importer = el("importer");
 const form = el("editForm");
-const hasText = card => card.upright && card.reversed;
+const back = JSON.parse(el("back").textContent);
+const assets = [...deck, back];
+el("editBack").onclick = () => edit(back);
 const imageURL = card => "/operator/tarot/images/" + card.id + "?version=" + card.version;
 let group = "";
 let selected;
@@ -31,7 +33,7 @@ function picture(card, url) {
     }
     const [suit, number] = card.id.split("-");
     const back = node("span", "", "blank " + suit);
-    back.append(node("b", "✧"), node("small", number));
+    back.append(node("b", "✧"), node("small", number || "공통 뒷면"));
     return back;
 }
 
@@ -41,15 +43,15 @@ function render() {
     const gallery = el("gallery");
     gallery.replaceChildren();
     el("imageCount").textContent = deck.filter(c => c.image).length + " / " + deck.length;
-    el("textCount").textContent = deck.filter(hasText).length + " / " + deck.length;
-    el("activeCount").textContent = deck.filter(c => c.active).length + " / " + deck.length;
+    el("editBack").textContent = !back.image ? "뒷면 등록" : back.active ? "공개 중 · 수정" : "비공개 · 수정";
+    el("activeCount").textContent = deck.filter(c => c.active && c.image).length + " / " + deck.length;
     for (const card of deck) {
         if (group && !card.id.startsWith(group + "-")) continue;
         if (![card.name, card.english, card.id].join(" ").toLowerCase().includes(query)) continue;
-        if ((status === "image" && card.image) || (status === "text" && hasText(card)) ||
+        if ((status === "image" && card.image) ||
             (status === "off" && card.active)) continue;
         const item = node("button", "", "card");
-        const state = !card.image ? "이미지 없음" : !hasText(card) ? "해석 미완료" : "등록 완료";
+        const state = !card.image ? "이미지 없음" : "등록 완료";
         item.append(picture(card), node("strong", card.name),
             node("small", (card.active ? "활성" : "비활성") + " · " + state));
         item.onclick = () => edit(card);
@@ -71,7 +73,7 @@ el("missing").onchange = render;
 
 function setBusy(value) {
     busy = value;
-    document.querySelectorAll("dialog button, dialog input, dialog textarea").forEach(item => item.disabled = value);
+    document.querySelectorAll("dialog button, dialog input").forEach(item => item.disabled = value);
 }
 
 function previewURL(file) {
@@ -92,8 +94,8 @@ for (const dialog of [editor, importer]) {
     };
 }
 
-async function save(card, file, fields) {
-    const url = file ? imageURL(card) : "/operator/tarot/" + card.id;
+async function save(card, file, fields, activate = false) {
+    const url = file ? imageURL(card) + (activate ? "&activate=true" : "") : "/operator/tarot/" + card.id;
     const response = await fetch(url, {
         method: file ? "PUT" : "PATCH",
         headers: {"X-Operator-Request": "1", "Content-Type": file ? file.type : "application/json"},
@@ -112,7 +114,12 @@ function edit(card) {
     el("editError").textContent = "";
     el("preview").replaceChildren(picture(card));
     el("fileNote").textContent = "세로 2:3 · 최대 5 MiB";
-    for (const key of ["name", "english", "upright", "reversed"]) form.elements.namedItem(key).value = card[key];
+    for (const key of ["name", "english"]) {
+        const input = form.elements.namedItem(key);
+        input.value = card[key];
+        input.closest("label").hidden = card === back;
+    }
+    el("activeLabel").textContent = card === back ? "타로 뽑기 화면 공개 (로그인 없이 이용)" : "카드 활성화";
     el("active").checked = card.active;
     editor.showModal();
 }
@@ -141,6 +148,10 @@ form.onsubmit = async event => {
         return;
     }
     const file = el("single").files[0];
+    if (fields.active && !file && !selected.image) {
+        el("editError").textContent = "이미지를 먼저 선택하세요.";
+        return;
+    }
     let uploaded = false;
     setBusy(true);
     try {
@@ -163,16 +174,17 @@ el("choose").onclick = () => el("batch").click();
 el("batch").onchange = () => {
     const files = Array.from(el("batch").files);
     if (!files.length) return;
+    el("activateBatch").checked = false;
     importer.showModal();
     el("send").disabled = true;
     el("send").textContent = "등록 시작";
-    if (files.length > deck.length) {
-        el("progress").textContent = "한 번에 최대 " + deck.length + "장까지 선택하세요.";
+    if (files.length > assets.length) {
+        el("progress").textContent = "한 번에 최대 " + assets.length + "장까지 선택하세요.";
         return;
     }
     const keys = files.map(file => file.name.replace(/\.[^.]+$/, "").toLowerCase());
     files.forEach((file, i) => {
-        const card = deck.find(c => c.id === keys[i]);
+        const card = assets.find(c => c.id === keys[i]);
         const error = validateFile(file) || (!card && "파일명 불일치") ||
             (keys.indexOf(keys[i]) !== keys.lastIndexOf(keys[i]) && "중복된 카드");
         const item = node("li", "");
@@ -198,7 +210,7 @@ el("send").onclick = async () => {
         el("progress").textContent = (i + 1) + " / " + batch.length + " 처리 중";
         row.message.textContent = "등록 중";
         try {
-            await save(row.card, row.file);
+            await save(row.card, row.file, null, row.card !== back && el("activateBatch").checked);
             row.message.textContent = "완료";
             row.message.className = "ok";
         } catch (error) {

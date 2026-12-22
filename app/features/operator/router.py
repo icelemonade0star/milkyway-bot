@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core import config, security
 from app.core.database import get_async_db
 from app.features.operator.cards import CardEdit, cards, change_card, image_path, list_cards, replace_image
-from app.features.operator.deck import DECK, SUITS
+from app.features.operator.deck import ASSETS, DECK, SUITS
 
 templates = Jinja2Templates(directory=str(config.TEMPLATE_DIR))
 MAX_BYTES = 5 * 1024 * 1024
@@ -38,7 +38,7 @@ Database = Annotated[AsyncSession, Depends(get_async_db)]
 
 
 def card_key(key: str) -> str:
-    if key not in DECK:
+    if key not in ASSETS:
         raise HTTPException(404, "카드를 찾을 수 없습니다.")
     return key
 
@@ -50,12 +50,15 @@ CardKey = Annotated[str, Depends(card_key)]
 async def home(request: Request, db: Database, session: dict = Depends(require_operator)):
     items = await list_cards(db)
     return templates.TemplateResponse(request=request, name="operator.html", context={
-        "session": session, "cards": items, "groups": {"major": "메이저", **SUITS},
+        "session": session, "cards": [items[key] for key in DECK], "back": items["back"],
+        "groups": {"major": "메이저", **SUITS},
     })
 
 
 @operator_router.patch("/tarot/{key}")
 async def edit(key: CardKey, payload: CardEdit, db: Database):
+    if key == "back":
+        return await change_card(db, key, payload.version, active=payload.active)
     return await change_card(db, key, **payload.model_dump())
 
 
@@ -95,7 +98,8 @@ def encode_card(data: bytearray) -> bytes:
 
 
 @operator_router.put("/tarot/images/{key}")
-async def upload(request: Request, key: CardKey, db: Database, version: int = Query(ge=1, le=2147483647)):
+async def upload(request: Request, key: CardKey, db: Database, version: int = Query(ge=1, le=2147483647),
+                 activate: bool = False):
     if upload_slot.locked():
         raise HTTPException(429, "다른 이미지를 처리하고 있어요. 잠시 뒤 다시 시도하세요.")
     async with upload_slot:
@@ -105,4 +109,4 @@ async def upload(request: Request, key: CardKey, db: Database, version: int = Qu
                 raise HTTPException(413, "한 장당 최대 5 MiB까지 등록할 수 있습니다.")
             data.extend(chunk)
         webp = await run_in_threadpool(encode_card, data)
-        return await replace_image(db, key, version, webp)
+        return await replace_image(db, key, version, webp, activate and key != "back")

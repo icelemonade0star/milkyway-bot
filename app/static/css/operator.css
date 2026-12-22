@@ -19,7 +19,7 @@ p,dt,small { color:#65637b; font-size:14px; }
 .totals div + div { border-left:1px solid #ffffff38; }
 dt { color:#e2def9; }
 dd { color:white; font-weight:650; font-size:23px; }
-button,input,select,textarea { border:1px solid #dcdbe6; border-radius:9px; background:white; color:inherit; font:inherit; padding:9px 12px; }
+button,input,select { border:1px solid #dcdbe6; border-radius:9px; background:white; color:inherit; font:inherit; padding:9px 12px; }
 button,select { cursor:pointer; }
 button { font-weight:600; }
 button:hover { background:#f1effc; }
@@ -59,7 +59,7 @@ dialog .bar { margin-bottom:18px; }
 .side small { display:block; overflow-wrap:anywhere; }
 .fields { display:grid; gap:10px; min-width:0; }
 .fields label { font-weight:600; font-size:14px; min-width:0; }
-.fields input:not([type=checkbox]),textarea { display:block; width:100%; margin-top:4px; font-weight:400; resize:vertical; }
+.fields input:not([type=checkbox]) { display:block; width:100%; margin-top:4px; font-weight:400; resize:vertical; }
 input[type=checkbox] { accent-color:#5546a0; }
 footer { justify-content:flex-end; margin-top:18px; }
 .bad,#editError { color:#a02a2a; }
@@ -85,4 +85,11 @@ footer { justify-content:flex-end; margin-top:18px; }
 }
 @media (max-width:370px) {
     #gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+#editBack { font-size:14px; color:#392e72; padding:6px 9px; }
+@media (max-width:640px) {
+    #editBack { font-size:12px; padding:4px; }
+    .totals dt { font-size:12px; }
+    .totals div { padding:0 6%; }
 }

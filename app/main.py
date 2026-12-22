@@ -14,6 +14,7 @@ from app.features.guide import router as guide_router
 from app.features.dashboard.router import dashboard_router
 from app.features.admin.router import admin_router
 from app.features.operator.router import operator_router
+from app.features.operator.tarot import tarot_router
 from app.features.drawing_donation.router import drawing_router
 
 setup_global_logging()
@@ -36,6 +37,7 @@ app.include_router(guide_router.guide_router)
 app.include_router(dashboard_router)
 app.include_router(admin_router)
 app.include_router(operator_router)
+app.include_router(tarot_router)
 app.include_router(drawing_router)
 
 
