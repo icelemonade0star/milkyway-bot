@@ -83,15 +83,15 @@ async def dashboard(
     try:
         session = security.verify_dashboard_session_token(dashboard_session)
     except HTTPException:
-        return templates.TemplateResponse("dashboard_login.html", {"request": request})
+        return templates.TemplateResponse(request=request, name="dashboard_login.html")
 
     dashboard_data = await DashboardService(db).get_dashboard_data(DASHBOARD_PLATFORM, session["channel_id"])
     if not dashboard_data:
         raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
 
     return templates.TemplateResponse(
-        "dashboard.html",
-        {
+        request=request, name="dashboard.html",
+        context={
             "request": request,
             "session": session,
             "dashboard": dashboard_data,
@@ -119,8 +119,8 @@ async def dashboard_overlay(
     timer_setting = settings_by_kind["timer"]
 
     return templates.TemplateResponse(
-        "dashboard_overlay.html",
-        {
+        request=request, name="dashboard_overlay.html",
+        context={
             "request": request,
             "session": session,
             "channel": channel,

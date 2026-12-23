@@ -64,3 +64,21 @@ def test_missing_signing_secret_prevents_session_creation(monkeypatch):
     with pytest.raises(HTTPException) as error:
         security.create_dashboard_session_token("channel")
     assert error.value.status_code == 503
+
+
+def test_invalid_session_renders_login_without_loading_dashboard(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setattr(config, "CLIENT_SECRET", "test-client-secret")
+    from app.features.dashboard.router import dashboard_router, get_async_db
+
+    app = FastAPI()
+    app.include_router(dashboard_router)
+    app.dependency_overrides[get_async_db] = lambda: None
+    with TestClient(app) as client:
+        client.cookies.set(security.DASHBOARD_SESSION_COOKIE, "invalid")
+        response = client.get("/auth/dashboard")
+        assert response.status_code == 200
+        assert 'href="/auth/dashboard/login"' in response.text

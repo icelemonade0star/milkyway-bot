@@ -90,6 +90,6 @@ async def callback_auth(
 
     channel_name = getattr(inserted_data, "channel_name", platform_auth.channel_name)
     return templates.TemplateResponse(
-        "auth_callback.html",
-        {"request": request, "channel_name": channel_name},
+        request=request, name="auth_callback.html",
+        context={"request": request, "channel_name": channel_name},
     )
