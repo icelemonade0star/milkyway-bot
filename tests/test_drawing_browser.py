@@ -8,7 +8,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from app.features.drawing_donation.schemas import DrawingDonationOptions, DrawingSaveRequest, Stroke
 
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, Route
 ROOT = Path(__file__).resolve().parents[1]
 templates = Environment(loader=FileSystemLoader(ROOT / "app/templates"), autoescape=True)
 
@@ -73,11 +73,9 @@ def read_browser_draft(page: Page, key: str = "/drawing/chzzk/channel"):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordinates(width):
+def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordinates(width, browser):
     saved, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1000}, has_touch=True)
+    with browser.new_page(viewport={"width": width, "height": 1000}, has_touch=True) as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         open_ux_editor(page, saved)
         canvas, viewport = page.locator("#drawingCanvas"), page.locator("#drawingViewport")
@@ -146,15 +144,12 @@ def test_brush_cursor_active_controls_focus_zoom_pan_and_original_saved_coordina
         assert (point.x, point.y) == pytest.approx(expected, abs=1)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("tool", ["pen", "eraser", "fill"])
-def test_middle_mouse_drag_pans_temporarily_without_recording_or_changing_selected_tool(tool):
+def test_middle_mouse_drag_pans_temporarily_without_recording_or_changing_selected_tool(tool, browser):
     saved, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 1000})
+    with browser.new_page(viewport={"width": 1280, "height": 1000}) as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         open_ux_editor(page, saved)
         canvas, viewport = page.locator("#drawingCanvas"), page.locator("#drawingViewport")
@@ -203,11 +198,10 @@ def test_middle_mouse_drag_pans_temporarily_without_recording_or_changing_select
         assert len(saved) == 1
         assert [action.tool for action in saved[0].recording.actions] == ["pen", tool]
         assert not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("populated", [False, True])
-def test_background_refresh_keeps_list_content_and_keyboard_focus(populated):
+def test_background_refresh_keeps_list_content_and_keyboard_focus(populated, browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True))
     now = datetime.now(timezone.utc)
@@ -223,9 +217,7 @@ def test_background_refresh_keeps_list_content_and_keyboard_focus(populated):
                 "total_count": int(populated), "playing_count": 0, "queued_count": int(populated), "enabled": True, "server_now": now.isoformat()}
         return {"items": [{**item, "status": "done", "played_at": now.isoformat(), "replay_status": None}] if populated else [],
             "enabled": True, "next_cursor": None, "server_now": now.isoformat()}
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 1000})
+    with browser.new_page(viewport={"width": 1280, "height": 1000}) as page:
         page.clock.install(time=now)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/static/**", serve_assets)
@@ -275,14 +267,11 @@ def test_background_refresh_keeps_list_content_and_keyboard_focus(populated):
             assert replay.evaluate("button => button === document.activeElement")
             assert len(previews) == 2
         assert not errors
-        browser.close()
 
 
-def test_draft_restores_pixels_tools_background_save_key_and_undo_then_clears_after_save():
+def test_draft_restores_pixels_tools_background_save_key_and_undo_then_clears_after_save(browser):
     saved, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         open_ux_editor(page, saved)
         canvas = page.locator("#drawingCanvas")
@@ -320,14 +309,11 @@ def test_draft_restores_pixels_tools_background_save_key_and_undo_then_clears_af
         page.wait_for_function("!document.getElementById('penWidth').disabled")
         assert page.locator("#drawingDraftPrompt").is_hidden() and page.locator("#saveDrawing").is_disabled()
         assert not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("broken", [False, True])
-def test_draft_is_channel_scoped_and_incompatible_or_corrupt_draft_can_be_discarded(broken):
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+def test_draft_is_channel_scoped_and_incompatible_or_corrupt_draft_can_be_discarded(broken, browser):
+    with browser.new_page() as page:
         open_ux_editor(page, [])
         page.locator("#drawingCanvas").click(position={"x": 80, "y": 80})
         page.wait_for_function("document.getElementById('drawingDraftStatus').textContent.includes('임시 저장했어요')")
@@ -352,15 +338,12 @@ def test_draft_is_channel_scoped_and_incompatible_or_corrupt_draft_can_be_discar
         page.wait_for_function("!document.getElementById('penWidth').disabled")
         assert page.locator("#drawingDraftPrompt").is_hidden()
         assert read_browser_draft(page) is None
-        browser.close()
 
 
 @pytest.mark.parametrize("expired", [False, True])
-def test_restored_draft_retries_original_save_key_and_can_recover_from_expired_server_save(expired):
+def test_restored_draft_retries_original_save_key_and_can_recover_from_expired_server_save(expired, browser):
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         open_ux_editor(page, saved)
         canvas = page.locator("#drawingCanvas")
         canvas.click(position={"x": 80, "y": 80})
@@ -391,14 +374,11 @@ def test_restored_draft_retries_original_save_key_and_can_recover_from_expired_s
         if expired:
             assert len(saved) == 2 and saved[-1].save_key != saved[0].save_key
         assert read_browser_draft(page) is None
-        browser.close()
 
 
-def test_unavailable_draft_storage_does_not_block_drawing_or_server_save():
+def test_unavailable_draft_storage_does_not_block_drawing_or_server_save(browser):
     saved, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.add_init_script("Object.defineProperty(window, 'indexedDB', {get() { throw new Error('disabled'); }});")
         open_ux_editor(page, saved)
@@ -407,19 +387,16 @@ def test_unavailable_draft_storage_does_not_block_drawing_or_server_save():
         page.locator("#saveDrawing").click()
         page.locator("#drawingResult").wait_for(state="visible")
         assert len(saved) == 1 and not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("size", [(800, 600), (1280, 720)])
-def test_draw_save_and_replay_in_browser(size):
+def test_draw_save_and_replay_in_browser(size, browser):
     options = DrawingDonationOptions(enabled=True, replay_seconds=3, hold_seconds=2,
                                      canvas_width=size[0], canvas_height=size[1])
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 1000})
+    with browser.new_page(viewport={"width": 1280, "height": 1000}) as page:
         page.route("**/static/**", serve_assets)
         def drawing_route(route):
             if route.request.method == "GET":
@@ -463,7 +440,7 @@ def test_draw_save_and_replay_in_browser(size):
         assert (payload.recording.width, payload.recording.height) == size
         assert [action.type for action in payload.recording.actions] == ["stroke"]
 
-        overlay = browser.new_page(viewport={"width": 700, "height": 600})
+    with browser.new_page(viewport={"width": 700, "height": 600}) as overlay:
         overlay.route("**/static/**", serve_assets)
         overlay_html = templates.get_template("drawing_overlay.html").render(
             options=options.model_dump(), poll_path="/drawing/overlay/test/next", preview=False)
@@ -477,17 +454,14 @@ def test_draw_save_and_replay_in_browser(size):
         assert "<img src=x>" in overlay.locator("#drawingDonor").inner_text()
         overlay.wait_for_function("png => document.getElementById('replayCanvas').toDataURL('image/png') === png",
                                   arg=payload.final_png, timeout=6000)
-        browser.close()
 
 
-def test_editor_records_independent_pen_and_eraser_widths():
+def test_editor_records_independent_pen_and_eraser_widths(browser):
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"),
         options=DrawingDonationOptions(enabled=True))
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 1100})
+    with browser.new_page(viewport={"width": 1280, "height": 1100}) as page:
         page.route("**/static/**", serve_assets)
         def editor(route: Route):
             if route.request.method == "GET":
@@ -514,18 +488,15 @@ def test_editor_records_independent_pen_and_eraser_widths():
         assert [(action.tool, action.width) for action in saved[0].recording.actions] == [
             ("pen", 12), ("eraser", 40), ("pen", 12), ("eraser", 40)]
         assert page.locator("#penWidth").is_disabled() and page.locator("#eraserWidth").is_disabled()
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_dashboard_hashtag_replay_posts_to_broadcast_queue_and_recovers_from_errors(width):
+def test_dashboard_hashtag_replay_posts_to_broadcast_queue_and_recovers_from_errors(width, browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True),
         drawing_url="/drawing/chzzk/channel", overlay_url="/drawing/overlay/test", preview_path="/drawing/overlay/test?preview=1")
     requests, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1100})
+    with browser.new_page(viewport={"width": width, "height": 1100}) as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/static/**", serve_assets)
         page.route("**/auth/dashboard/drawing/playback", lambda route: route.fulfill(body=html, content_type="text/html"))
@@ -561,11 +532,10 @@ def test_dashboard_hashtag_replay_posts_to_broadcast_queue_and_recovers_from_err
         assert requests == [{"hashtag": "#mw-" + "a" * 24}] * 4
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width):
+def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width, browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True),
         drawing_url="/drawing/chzzk/channel", overlay_url="/drawing/overlay/test", preview_path="/drawing/overlay/test?preview=1")
@@ -579,9 +549,7 @@ def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width
     recording = {"width": 400, "height": 300, "actions": [{"type": "stroke", "tool": "pen", "color": "#246544",
         "width": 20, "points": [{"x": 40, "y": 40, "t": 0}, {"x": 120, "y": 40, "t": 1000}]}]}
     requests, previews, cancellations, errors, queue_reads = [], [], [], [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1100})
+    with browser.new_page(viewport={"width": width, "height": 1100}) as page:
         page.clock.install(time=now)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda request: requests.append(request.url))
@@ -654,19 +622,16 @@ def test_dashboard_queue_donors_sources_thumbnails_cancel_and_live_updates(width
         page.locator("#drawingQueueEmpty").wait_for(state="visible")
         assert cards.count() == 0 and not errors
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        browser.close()
 
 
-def test_dashboard_queue_paging_disabled_cancel_and_errors_recover():
+def test_dashboard_queue_paging_disabled_cancel_and_errors_recover(browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트"), options=DrawingDonationOptions(enabled=False),
         drawing_url="/drawing/chzzk/channel", overlay_url="/drawing/overlay/test", preview_path="/drawing/overlay/test?preview=1")
     identities = [str(value) for value in range(1, 22)] + ["9007199254740993"]
     calls = 0
     offsets, deleted, errors = [], [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.clock.install()
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/static/**", serve_assets)
@@ -719,10 +684,9 @@ def test_dashboard_queue_paging_disabled_cancel_and_errors_recover():
         assert page.locator("#drawingQueuePage").inner_text() == "1 / 1 페이지"
         assert page.locator("#previousDrawingQueue").is_disabled() and page.locator("#nextDrawingQueue").is_disabled()
         assert offsets[-2:] == [20, 0] and not errors
-        browser.close()
 
 
-def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id():
+def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id(browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=True))
     identities = ["1", "2"]
@@ -736,9 +700,7 @@ def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id
             "amount": 1000, "started_at": now.isoformat(), "duration_ms": 10000}
             for index, identity in enumerate(identities)], "total_count": len(identities), "playing_count": int("1" in identities),
             "queued_count": len(identities) - int("1" in identities), "enabled": True, "server_now": now.isoformat()}
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 390, "height": 844})
+    with browser.new_page(viewport={"width": 390, "height": 844}) as page:
         page.clock.install(time=now)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/static/**", serve_assets)
@@ -799,20 +761,17 @@ def test_queue_confirmation_freezes_pending_refresh_and_cancels_only_selected_id
         cards.nth(0).get_by_role("button", name="재생 취소").click()
         dialog.get_by_role("button", name="돌아가기").click()
         assert deletes == ["2"] and not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(width):
+def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(width, browser):
     options = DrawingDonationOptions(enabled=False)
     html = templates.get_template("dashboard_drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=options,
         drawing_url="http://localhost/drawing/chzzk/channel", overlay_url="http://localhost/drawing/overlay/test",
         preview_path="/drawing/overlay/test?preview=1")
     saved, errors = [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 844})
+    with browser.new_page(viewport={"width": width, "height": 844}) as page:
         page.clock.install()
         page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {value: {
             writeText: async value => { if (window.failDrawingCopy) throw new Error('denied'); window.copiedLink = value; }
@@ -853,17 +812,14 @@ def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(widt
         page.locator("#drawingSettingsDirty").wait_for(state="hidden")
         assert saved[0]["enabled"] is True and page.locator("#drawingSettingsDirty").is_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not errors
-        browser.close()
 
 
-def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear():
+def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear(browser):
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=DrawingDonationOptions(enabled=False))
     now = datetime.now(timezone.utc)
     enabled = False
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 390, "height": 844})
+    with browser.new_page(viewport={"width": 390, "height": 844}) as page:
         page.clock.install(time=now)
         page.route("**/static/**", serve_assets)
         page.route("**/auth/dashboard/drawing/playback", lambda route: route.fulfill(body=html, content_type="text/html"))
@@ -895,13 +851,10 @@ def test_playback_progress_disabled_receiving_and_single_page_navigation_are_cle
         page.clock.fast_forward(1100)
         assert "남은 시간 6초" in page.locator(".drawing-queue-remaining").inner_text()
         assert page.locator(".cancel-drawing").evaluate("e => e.getBoundingClientRect().height") >= 44
-        browser.close()
 
 
-def test_drawing_strokes_match_incremental_editing_and_cached_playback():
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+def test_drawing_strokes_match_incremental_editing_and_cached_playback(browser):
+    with browser.new_page() as page:
         page.add_script_tag(path=str(ROOT / "app/static/js/drawing_canvas.js"))
         result = page.evaluate((ROOT / "tests/drawing_canvas_regression.js").read_text(encoding="utf-8"))
         assert result["anchors"] == {
@@ -915,17 +868,14 @@ def test_drawing_strokes_match_incremental_editing_and_cached_playback():
         assert all(case["differences"] == 0 for case in result["playback"]), result["playback"]
         assert result["finalDifferences"] == 0
         assert result["repeatedReads"] == result["repeatedStrokes"] == 0
-        browser.close()
 
 
-def test_palette_fill_and_ctrl_z_are_editor_only():
+def test_palette_fill_and_ctrl_z_are_editor_only(browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 1000})
+    with browser.new_page(viewport={"width": 1280, "height": 1000}) as page:
         page.add_init_script("""window.drawingTestTimeOffset = 0;
             const realNow = performance.now.bind(performance);
             performance.now = () => realNow() + window.drawingTestTimeOffset;
@@ -975,10 +925,9 @@ def test_palette_fill_and_ctrl_z_are_editor_only():
         action = saved[0].recording.actions[0]
         assert isinstance(action, Stroke) and action.tool == "fill" and action.color == "#2f6ee5"
         assert action.points[0].t < 1000
-        browser.close()
 
 
-def test_overlay_replays_fill_with_transparent_background():
+def test_overlay_replays_fill_with_transparent_background(browser):
     options = DrawingDonationOptions(enabled=True, replay_seconds=3, hold_seconds=1,
                                      canvas_width=400, canvas_height=300, show_donor=False)
     html = templates.get_template("drawing_overlay.html").render(
@@ -989,9 +938,7 @@ def test_overlay_replays_fill_with_transparent_background():
                 "points": [{"x": 100, "y": 150, "t": 0}, {"x": 300, "y": 150, "t": 1000}]},
                {"type": "stroke", "tool": "fill", "color": "#ef3b3f", "width": 1,
                 "points": [{"x": 200, "y": 100, "t": 1100}]}]}}
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 800, "height": 600})
+    with browser.new_page(viewport={"width": 800, "height": 600}) as page:
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/overlay/test", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/drawing/overlay/test/next*", lambda route: serve_playback(route, job, options))
@@ -1050,15 +997,12 @@ def test_overlay_replays_fill_with_transparent_background():
             return filled[0] > 220 && filled[1] < 90 && filled[2] < 90 && filled[3] === 255 &&
                 whiteStroke[0] > 220 && whiteStroke[1] > 220 && whiteStroke[2] > 220 && whiteStroke[3] === 255;
         }""", timeout=6000)
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(width):
+def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(width, browser):
     options = DrawingDonationOptions(enabled=True)
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1000})
+    with browser.new_page(viewport={"width": width, "height": 1000}) as page:
         page.route("**/static/**", serve_assets)
         html = templates.get_template("dashboard_drawing.html").render(
             channel=SimpleNamespace(channel_name="테스트 스트리머"), options=options,
@@ -1085,20 +1029,17 @@ def test_drawing_pages_fit_mobile_and_dashboard_preview_does_not_consume_queue(w
         assert frame.locator("#replayCanvas").evaluate("canvas => [canvas.width, canvas.height]") == [1280, 720]
         assert not any("/next" in url for url in requests)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        browser.close()
 
 
 @pytest.mark.parametrize("size,show_donor", [((1280, 720), False), ((800, 600), True), ((600, 900), False)])
-def test_overlay_uses_full_viewport_preserves_picture_ratio_and_resizes(size, show_donor):
+def test_overlay_uses_full_viewport_preserves_picture_ratio_and_resizes(size, show_donor, browser):
     options = DrawingDonationOptions(enabled=True, canvas_width=size[0], canvas_height=size[1], show_donor=show_donor)
     html = templates.get_template("drawing_overlay.html").render(
         options=options.model_dump(), poll_path="/drawing/overlay/test/next", preview=False)
     job = {"id": "1", "nickname": "후원자", "amount": 1000, "elapsed_ms": 0, "options": options.model_dump(),
            "recording": {"width": size[0], "height": size[1], "actions": [
                {"type": "stroke", "tool": "pen", "color": "#246544", "width": 6, "points": [{"x": 10, "y": 10, "t": 0}]}]}}
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 720})
+    with browser.new_page(viewport={"width": 1280, "height": 720}) as page:
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/overlay/test", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/drawing/overlay/test/next*", lambda route: serve_playback(route, job, options))
@@ -1126,11 +1067,10 @@ def test_overlay_uses_full_viewport_preserves_picture_ratio_and_resizes(size, sh
             return bounds.top >= -1 && bounds.left >= -1 && bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1;
         }""")
         check(900, 600)
-        browser.close()
 
 
 @pytest.mark.parametrize("mode", ["editor", "dashboard"])
-def test_save_errors_from_application_handler_are_shown_and_can_be_retried(mode):
+def test_save_errors_from_application_handler_are_shown_and_can_be_retried(mode, browser):
     options = DrawingDonationOptions(enabled=True)
     editor = mode == "editor"
     path = "/drawing/chzzk/channel" if editor else "/auth/dashboard/drawing"
@@ -1141,9 +1081,7 @@ def test_save_errors_from_application_handler_are_shown_and_can_be_retried(mode)
         preview_path="/drawing/overlay/test?preview=1")
     message = "그림 저장 요청이 너무 많습니다. 잠시 후 다시 시도해주세요." if editor else "등록된 채널 정보를 찾을 수 없습니다."
     attempts = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.route("**/static/**", serve_assets)
         def endpoint(route: Route):
             if route.request.method == "GET":
@@ -1181,19 +1119,16 @@ def test_save_errors_from_application_handler_are_shown_and_can_be_retried(mode)
         else:
             page.wait_for_function("document.getElementById('settingsStatus').textContent === '설정을 저장했어요.'")
         assert len(attempts) == 2
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverable(width):
+def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverable(width, browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
     backgrounds = []
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1000})
+    with browser.new_page(viewport={"width": width, "height": 1000}) as page:
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.clock.install()
@@ -1301,17 +1236,14 @@ def test_optional_live_background_is_not_saved_and_refresh_errors_are_recoverabl
         assert page.locator("#drawingResult").is_visible()
         assert refresh.is_disabled()
         assert not errors
-        browser.close()
 
 
-def test_live_background_loaded_after_switching_to_color_stays_hidden():
+def test_live_background_loaded_after_switching_to_color_stays_hidden(browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트", platform_channel_id="channel"), options=options)
     pending: list[Route] = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/chzzk/channel", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.route("**/drawing/chzzk/channel/background", lambda route: pending.append(route))
@@ -1326,20 +1258,17 @@ def test_live_background_loaded_after_switching_to_color_stays_hidden():
         page.wait_for_function("document.getElementById('liveBackgroundImage').naturalWidth > 0")
         assert page.locator("#liveBackgroundImage").is_hidden()
         assert page.locator("#liveBackgroundControls").is_hidden()
-        browser.close()
 
 
 @pytest.mark.parametrize("status_code,body", [(429, "<html>Too many requests</html>"),
                                               (503, "<html>Service unavailable</html>"),
                                               (429, ""), (503, "null")])
-def test_live_background_non_json_errors_keep_retry_after_and_can_be_retried(status_code, body):
+def test_live_background_non_json_errors_keep_retry_after_and_can_be_retried(status_code, body, browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트", platform_channel_id="channel"), options=options)
     requests = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.clock.install()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -1373,19 +1302,16 @@ def test_live_background_non_json_errors_keep_retry_after_and_can_be_retried(sta
         page.clock.fast_forward(5100)
         assert refresh.is_enabled()
         assert not errors
-        browser.close()
 
 
 @pytest.mark.parametrize("mode", ["transparent", "live"])
-def test_initial_and_restored_background_mode_matches_controls(mode):
+def test_initial_and_restored_background_mode_matches_controls(mode, browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트", platform_channel_id="channel"), options=options)
     html = html.replace(f'<option value="{mode}">', f'<option value="{mode}" selected>')
     requests = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.route("**/static/**", serve_assets)
         page.route("**/drawing/chzzk/channel", lambda route: route.fulfill(body=html, content_type="text/html"))
         def background(route: Route):
@@ -1412,18 +1338,15 @@ def test_initial_and_restored_background_mode_matches_controls(mode):
         assert page.locator("#backgroundColorControl").is_visible()
         assert page.locator("#liveBackgroundControls").is_hidden()
         assert page.locator("#liveBackgroundImage").is_hidden()
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width):
+def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width, browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머", platform_channel_id="channel"), options=options)
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1100})
+    with browser.new_page(viewport={"width": width, "height": 1100}) as page:
         page.clock.install()
         page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {value: {
             writeText: async value => { window.copiedDrawingTag = value; }
@@ -1506,17 +1429,14 @@ def test_redesigned_editor_history_clear_confirmation_and_saved_editing(width):
         assert len(saved) == 2 and saved[1].save_key != saved[0].save_key
         assert len(saved[1].recording.actions) == 2 and saved[1].final_png == edited
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        browser.close()
 
 
-def test_recording_excludes_idle_and_undone_time_and_keeps_limit_and_failed_copy():
+def test_recording_excludes_idle_and_undone_time_and_keeps_limit_and_failed_copy(browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("drawing.html").render(
         channel=SimpleNamespace(channel_name="테스트", platform_channel_id="channel"), options=options)
     saved = []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.clock.install()
         page.add_init_script("""window.drawingTestTime = 0;
             performance.now = () => window.drawingTestTime;
@@ -1593,11 +1513,10 @@ def test_recording_excludes_idle_and_undone_time_and_keeps_limit_and_failed_copy
         page.locator("#drawingResult").wait_for(state="visible")
         last = saved[2].recording.actions[-1]
         assert isinstance(last, Stroke) and last.points[0].t == 1000 and last.points[-1].t == 1500
-        browser.close()
 
 
 @pytest.mark.parametrize("width", [375, 1280])
-def test_dashboard_history_thumbnails_paging_replay_and_expiry(width):
+def test_dashboard_history_thumbnails_paging_replay_and_expiry(width, browser):
     options = DrawingDonationOptions(enabled=True)
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트 스트리머"), options=options,
@@ -1613,9 +1532,7 @@ def test_dashboard_history_thumbnails_paging_replay_and_expiry(width):
         "width": 20, "points": [{"x": 40, "y": 40, "t": 0}, {"x": 120, "y": 40, "t": 1000}]}]}
     state = {"expired": False, "pending": False}
     requests, preview_requests, replays, errors = [], [], [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 1100})
+    with browser.new_page(viewport={"width": width, "height": 1100}) as page:
         page.clock.install(time=now)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda request: requests.append(request.url))
@@ -1686,10 +1603,9 @@ def test_dashboard_history_thumbnails_paging_replay_and_expiry(width):
         page.wait_for_function("document.querySelectorAll('.drawing-history-item').length === 0")
         assert page.locator("#drawingHistoryEmpty").is_visible()
         assert not errors
-        browser.close()
 
 
-def test_dashboard_history_and_preview_failures_retry_and_expired_replay_is_removed():
+def test_dashboard_history_and_preview_failures_retry_and_expired_replay_is_removed(browser):
     options = DrawingDonationOptions(enabled=False)
     html = templates.get_template("dashboard_drawing_playback.html").render(
         channel=SimpleNamespace(channel_name="테스트"), options=options,
@@ -1698,9 +1614,7 @@ def test_dashboard_history_and_preview_failures_retry_and_expired_replay_is_remo
     item = {"id": "1", "drawing_id": "drawing", "nickname": "시청자", "amount": 1000, "status": "done",
             "played_at": now.isoformat(), "expires_at": (now + timedelta(hours=1)).isoformat(), "replay_status": None}
     requests, preview_requests, errors = [], [], []
-    with sync_playwright() as runtime:
-        browser = runtime.chromium.launch()
-        page = browser.new_page()
+    with browser.new_page() as page:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/static/**", serve_assets)
         def settings(route: Route):
@@ -1744,4 +1658,3 @@ def test_dashboard_history_and_preview_failures_retry_and_expired_replay_is_remo
         page.wait_for_function("document.getElementById('drawingHistoryStatus').textContent.includes('보관 시간이 지났습니다')")
         assert card.count() == 0 and page.locator("#drawingHistoryEmpty").is_visible()
         assert not errors
-        browser.close()
