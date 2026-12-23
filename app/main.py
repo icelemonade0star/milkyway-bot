@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api_docs import OPENAPI_TAGS, docs_router
 from app.core.config import STATIC_DIR
 from app.core.logger import setup_global_logging
+from app.core.security_events import observe_http
 from app.lifespan import lifespan
 from app.exception_handlers import register_exception_handlers
 from app.features.auth import router as auth_router
@@ -43,7 +44,7 @@ app.include_router(drawing_router)
 
 @app.middleware("http")
 async def add_noindex_header_for_auth_routes(request: Request, call_next):
-    response = await call_next(request)
+    response = await observe_http(request, call_next)
     if request.url.path.startswith("/operator"):
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Frame-Options"] = "DENY"
