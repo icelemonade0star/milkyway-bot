@@ -14,11 +14,12 @@ permissions:
   contents: read
 
 concurrency:
-  # 제목·본문 편집은 진행 중인 코드 검사를 취소하지 않는다. 릴리스 제목은 병합 조건이다.
-  group: >-
-    ci-${{ github.event_name }}-${{ github.event.number || github.run_id }}-${{
-      github.event.action == 'edited' && !github.event.changes.base && !(github.base_ref == 'main' && github.event.changes.title) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # 단순 편집은 코드 검사가 끝난 뒤 같은 입력의 성공 기록을 조회한다.
+  group: ci-${{ github.event_name }}-${{ github.event.number || github.run_id }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' &&
+        !(github.event.action == 'edited' && !github.event.changes.base &&
+          !(github.base_ref == 'main' && github.event.changes.title)) }}
 
 jobs:
   policy:
@@ -26,9 +27,8 @@ jobs:
     uses: ./.github/workflows/pr-policy.yml
 
   dependencies:
-    if: >-
-      github.event_name == 'pull_request' &&
-      !(github.event.action == 'edited' && !github.event.changes.base && !(github.base_ref == 'main' && github.event.changes.title))
+    needs: security
+    if: github.event_name == 'pull_request' && needs.security.outputs.reused != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,8 +47,6 @@ jobs:
           bash scripts/audit_dependencies.sh "$BASE_SHA"
 
   security:
-    if: >-
-      ${{ !(github.event.action == 'edited' && !github.event.changes.base && !(github.base_ref == 'main' && github.event.changes.title)) }}
     permissions:
       contents: read
       actions: read
@@ -87,11 +85,14 @@ jobs:
             ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact=100 \
             --log-opts="$BASE_SHA..HEAD"
 
-      - name: Match dev merge with a tested PR tree
+      - name: Match edits and dev merges with a tested PR tree
         id: proof
-        if: github.base_ref == 'dev' || github.ref == 'refs/heads/dev'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
         env:
-          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+          METADATA_ONLY: &metadata_only >-
+            ${{ github.event.action == 'edited' && !github.event.changes.base &&
+                !(github.base_ref == 'main' && github.event.changes.title) }}
+          GH_TOKEN: ${{ (github.event_name == 'push' || github.event.action == 'edited') && github.token || '' }}
         run: python3 scripts/ci_reuse.py
 
   test:
@@ -162,10 +163,6 @@ jobs:
       run: node --test tests/overlay_runtime.test.js
 
   ci-required:
-    # 생략된 작업도 필수 검사로 인정될 수 있으므로 편집 전용 실행에는 다른 이름을 쓴다.
-    name: &check_name >-
-      ${{ github.event.action == 'edited' && !github.event.changes.base && !(github.base_ref == 'main' && github.event.changes.title)
-          && 'ci-metadata' || 'ci-required' }}
     if: always()
     needs: [policy, dependencies, security, test]
     runs-on: ubuntu-latest
@@ -174,7 +171,7 @@ jobs:
       - name: Require every applicable check
         shell: bash
         env:
-          CHECK_NAME: *check_name
+          METADATA_ONLY: *metadata_only
           REUSED: ${{ needs.security.outputs.reused }}
           POLICY: ${{ needs.policy.result }}
           DEPENDENCIES: ${{ needs.dependencies.result }}
@@ -183,13 +180,14 @@ jobs:
           TEST: ${{ needs.test.result }}
         run: |
           set -euo pipefail
-          if [[ "$CHECK_NAME" == ci-metadata ]]; then
-            [[ "$POLICY" == success && "$SECURITY" == skipped && "$DEPENDENCIES" == skipped && "$TEST" == skipped ]]
-            exit 0
-          fi
           [[ "$SECURITY" == success ]]
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/dev && "$REUSED" == true ]]; then
-            [[ "$TEST" == skipped ]]
+          if [[ "$REUSED" == true ]]; then
+            [[ "$TEST" == skipped && "$DEPENDENCIES" == skipped ]]
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              [[ "$METADATA_ONLY" == true && "$POLICY" == success ]]
+            else
+              [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/dev ]]
+            fi
             exit 0
           fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then

@@ -12,6 +12,7 @@ def proof(monkeypatch, tmp_path):
     """실제 PR 단계 이름을 기록한 뒤 동일한 병합 결과를 push 이벤트로 검증한다."""
     event = tmp_path / "event.json"
     output = tmp_path / "output"
+    monkeypatch.setenv("METADATA_ONLY", "false")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
@@ -36,6 +37,8 @@ def proof(monkeypatch, tmp_path):
     jobs = [
         {"name": "ci-required", "conclusion": "success"},
         {"name": "test", "conclusion": "success", "steps": [{"name": step, "conclusion": "success"}]},
+        {"name": "dependencies", "conclusion": "success"},
+        {"name": "security", "conclusion": "success"},
     ]
     get = Mock(side_effect=[[pr], {"workflow_runs": [run]}, {"jobs": jobs}])
     monkeypatch.setattr(ci_reuse, "github", get)
@@ -86,7 +89,8 @@ def test_metadata_run_does_not_replace_code_checks(proof):
     push, pr, run, jobs, get, _ = proof
     get.side_effect = [
         [pr], {"workflow_runs": [dict(run, id=9), run]},
-        {"jobs": [{"name": "ci-metadata", "conclusion": "success"}]}, {"jobs": jobs},
+        {"jobs": [jobs[0], {"name": "test", "conclusion": "skipped"},
+                  {"name": "dependencies", "conclusion": "skipped"}]}, {"jobs": jobs},
     ]
     assert ci_reuse.verified_run(push, ["base"], "tree", get) == 8
 
@@ -98,3 +102,26 @@ def test_missing_evidence_runs_full_suite(proof, monkeypatch, error):
     monkeypatch.setattr(ci_reuse, "git", Mock(side_effect=["base", "tree"]))
     ci_reuse.main()
     assert output.read_text() == ""
+
+
+@pytest.mark.parametrize("result", ["success", "failure", None])
+def test_edit_rechecks_the_same_merge_before_reusing_results(proof, monkeypatch, result):
+    _, pr, run, jobs, get, output = proof
+    (output.parent / "event.json").write_text(json.dumps({"number": 7, "pull_request": pr}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("METADATA_ONLY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "9")
+    monkeypatch.setattr(ci_reuse, "git", Mock(side_effect=["base head", "tree"]))
+    get.side_effect = [
+        {"workflow_runs": [dict(run, id=9, conclusion=None), dict(run, conclusion=result)]},
+        {"jobs": jobs},
+    ]
+    ci_reuse.main()
+    assert ("reused=true" in output.read_text().splitlines()) == (result == "success")
+
+
+def test_edit_cannot_reuse_a_check_from_a_different_target(proof):
+    _, pr, run, jobs, get, _ = proof
+    pr["base"]["ref"] = "main"
+    get.side_effect = [{"workflow_runs": [run]}, {"jobs": jobs}]
+    assert ci_reuse.previous_success(pr, "base", "tree", get, 9) is None

@@ -1,4 +1,4 @@
-"""dev에 병합된 파일 전체가 같은 기준에서 PR 검사를 통과했는지 확인한다."""
+"""PR 편집 또는 dev 병합 시 파일 전체가 같은 기준에서 PR 검사를 통과했는지 확인한다."""
 
 import json
 import os
@@ -20,8 +20,8 @@ def github(path: str) -> Any:
     return json.loads(result.stdout)
 
 
-def test_step(number: int, base: str, head: str, tree: str) -> str:
-    return f"Run tests (dev #{number} {base} {head} {tree})"
+def test_step(pr: dict, base: str, tree: str) -> str:
+    return f"Run tests ({pr['base']['ref']} #{pr['number']} {base} {pr['head']['sha']} {tree})"
 
 
 def verified_run(event: dict, parents: list[str], tree: str, get: Callable[[str], Any]) -> int | None:
@@ -40,12 +40,22 @@ def verified_run(event: dict, parents: list[str], tree: str, get: Callable[[str]
         return None
     pr = merged[0]
     head = pr["head"]["sha"]
-    if pr["head"]["repo"]["full_name"] != repo or (len(parents) == 2 and parents[1] != head):
+    if len(parents) == 2 and parents[1] != head:
         return None
+    return previous_success(pr, parents[0], tree, get)
 
-    expected = test_step(pr["number"], parents[0], head, tree)
+
+def previous_success(pr: dict, base: str, tree: str, get: Callable[[str], Any],
+                     current_run: int | None = None) -> int | None:
+    repo = pr["base"]["repo"]["full_name"]
+    if pr["head"]["repo"]["full_name"] != repo:
+        return None
+    head = pr["head"]["sha"]
+    expected = test_step(pr, base, tree)
     runs = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=10")
     for run in runs["workflow_runs"]:
+        if current_run is not None and run["id"] >= current_run:
+            continue
         if (run["event"] != "pull_request" or run["head_sha"] != head
                 or run["head_repository"]["full_name"] != repo or run["head_branch"] != pr["head"]["ref"]):
             continue
@@ -53,10 +63,12 @@ def verified_run(event: dict, parents: list[str], tree: str, get: Callable[[str]
             return None
         jobs = get(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs")["jobs"]
         checks = {job["name"]: job for job in jobs}
-        # 편집 전용 실행은 필수 검사 결과를 대체하지 않는다.
-        if "ci-metadata" in checks and "ci-required" not in checks:
+        if checks["ci-required"]["conclusion"] != "success":
+            return None
+        # 결과를 재사용한 편집 실행을 건너뛰고 실제 테스트를 실행한 기록까지 확인한다.
+        if checks["test"]["conclusion"] == "skipped" and checks["dependencies"]["conclusion"] == "skipped":
             continue
-        if checks["ci-required"]["conclusion"] != "success" or checks["test"]["conclusion"] != "success":
+        if any(checks[name]["conclusion"] != "success" for name in ("security", "dependencies", "test")):
             return None
         if any(step["name"] == expected and step["conclusion"] == "success" for step in checks["test"]["steps"]):
             return run["id"]
@@ -69,13 +81,17 @@ def main() -> None:
     parents = git("show", "-s", "--format=%P", "HEAD").split()
     tree = git("rev-parse", "HEAD^{tree}")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-            pr = event["pull_request"]
-            if pr["base"]["ref"] == "dev" and parents == [pr["base"]["sha"], pr["head"]["sha"]]:
-                print("test_step=" + test_step(event["number"], parents[0], parents[1], tree), file=output)
-            return
         try:
-            run = verified_run(event, parents, tree, github)
+            if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+                pr = event["pull_request"]
+                if parents != [pr["base"]["sha"], pr["head"]["sha"]]:
+                    return
+                print("test_step=" + test_step(pr, parents[0], tree), file=output)
+                if os.environ.get("METADATA_ONLY") != "true":
+                    return
+                run = previous_success(pr, parents[0], tree, github, int(os.environ["GITHUB_RUN_ID"]))
+            else:
+                run = verified_run(event, parents, tree, github)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
             print("PR 검증 기록을 확인할 수 없어 전체 테스트를 실행합니다.")
             return
