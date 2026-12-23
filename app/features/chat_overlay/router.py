@@ -74,8 +74,8 @@ async def chat_overlay_by_channel(
     if preset:
         ws_path += f"?preset={quote(preset, safe='')}"
     return templates.TemplateResponse(
-        "chat_overlay.html",
-        overlay_template_context(request, channel, display_setting, options, ws_path),
+        request=request, name="chat_overlay.html",
+        context=overlay_template_context(request, channel, display_setting, options, ws_path),
     )
 
 
@@ -95,8 +95,8 @@ async def timer_overlay_by_channel(
     options = safe_timer_overlay_options(setting.style_options)
 
     return templates.TemplateResponse(
-        "timer_overlay.html",
-        {
+        request=request, name="timer_overlay.html",
+        context={
             "request": request,
             "channel": channel,
             "timer_css": resolve_overlay_css(setting),
