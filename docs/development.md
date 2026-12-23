@@ -12,14 +12,19 @@
 | 대상 | 자동 검사 |
 | --- | --- |
 | 작업 브랜치 push | PR을 열기 전에는 실행하지 않음 |
-| `dev`, `main` 대상 PR 전체 | `policy`가 출발 브랜치와 릴리스 제목을 확인하고 `dependencies`가 pip-audit으로 Python 의존성의 신규 취약점을 검사함 |
-| 모든 PR과 코드가 바뀐 두 브랜치의 push | `security`가 기준 커밋 이후 들어온 커밋을 Gitleaks로 검사함. 검출값은 가림 |
-| 코드 또는 설정이 바뀐 PR과 병합 후 push | `test`가 lint, UTF-8, Pyright, PostgreSQL과 Chromium을 포함한 pytest, 오버레이 JS 테스트를 실행함 |
+| PR 생성·재개·새 커밋·병합 대상 변경, `main` PR 제목 변경 | `policy`가 출발 브랜치와 릴리스 제목을 확인하고 `dependencies`가 pip-audit으로 Python 의존성의 신규 취약점을 검사함 |
+| `dev` PR 제목 또는 두 브랜치의 PR 본문만 편집 | 진행 중인 코드 검사를 취소하지 않고 정책 결과를 `ci-metadata`로 표시함. 기존 `ci-required`를 대체하지 않음 |
+| 위의 필수 검사 대상 PR과 코드가 바뀐 두 브랜치의 push | `security`가 기준 커밋 이후 들어온 커밋을 Gitleaks로 검사함. 검출값은 가림 |
+| 코드 또는 설정이 바뀐 PR과 병합 후 push | `test`가 lint, UTF-8, Pyright, PostgreSQL과 Chromium을 포함한 pytest, 오버레이 JS 테스트를 실행함. 아래 조건을 만족하는 `dev` push만 결과를 재사용함 |
 | Markdown 또는 `docs/`만 변경 | PR에서 정책·의존성·비밀값 검사와 `ci-required`는 실행함. 전체 테스트와 병합 후 자동 배포는 생략함 |
 
-같은 PR의 새 커밋과 제목·본문·대상 편집은 이전 실행을 대체한다. PR의 병합 결과와 기준 커밋을 비교해 문서 전용 여부를 판정한다. 판정 실패, 필수 작업의 실패·취소·예상 밖 생략은 `ci-required`에서 실패로 처리한다. 병합 전 최종 SHA의 검사와 변경 범위를 확인한다.
+같은 PR의 새 커밋은 이전 코드 검사를 대체한다. PR의 병합 결과와 기준 커밋을 비교해 문서 전용 여부를 판정한다. 판정 실패, 필수 작업의 실패·취소·예상 밖 생략은 `ci-required`에서 실패로 처리한다. 병합 전 최종 SHA의 검사와 변경 범위를 확인한다.
 
-GitHub의 `Protect main and dev` 규칙에서 `Require status checks to pass`를 켜고 GitHub Actions의 `ci-required`만 필수 검사로 지정한다. 첫 PR에서 검사 이름과 결과를 먼저 확인한다. `test`는 문서 전용 변경에서 생략된다. 영구 브랜치 삭제와 강제 push 제한, PR 의무화를 유지한다.
+`dev` PR은 실제로 체크아웃한 병합 커밋의 두 부모가 기준 SHA와 작업 SHA에 일치할 때 pytest 단계 이름에 PR 번호, 두 SHA, Git 트리 SHA를 기록한다. 병합 후 [검증 기록 조회](../scripts/ci_reuse.py)는 같은 저장소의 단일 PR과 직전 `dev` 커밋, 작업 SHA, 전체 파일 트리가 일치하고 해당 실행과 `ci-required`, `test`, pytest 단계가 모두 성공했을 때만 `test`를 생략한다. 조회 실패, 기록 누락, 포크, 강제 push, 기준 변경 시 전체 테스트를 실행한다. Gitleaks는 재사용 여부와 무관하게 실행하며 `main`에서는 재사용하지 않는다.
+
+브라우저 검사는 Chromium 헤드리스 셸을 사용한다. 그림 후원·채팅 오버레이·타이머·운영자 테스트는 모듈 안에서 브라우저 프로세스를 공유하고, 각 페이지를 독립적인 컨텍스트에서 열고 닫는다.
+
+GitHub의 `Protect main and dev` 규칙에서 `Require status checks to pass`를 켜고 GitHub Actions의 `ci-required`만 필수 검사로 지정한다. 첫 PR에서 검사 이름과 결과를 먼저 확인한다. 영구 브랜치 삭제와 강제 push 제한, PR 의무화를 유지한다.
 
 의존성 검사는 기준 커밋과 병합 결과의 `requirements.txt`, `requirements-test.txt`를 각각 해석해 전이 의존성까지 검사한다. 패키지와 취약점 ID의 조합이 새로 추가되거나 검사에 실패하면 병합을 막는다. 기존 취약점은 별도로 추적한다. 버전을 고정하지 않은 패키지는 검사 시점의 의존성 해석 결과를 사용한다. 비밀값이 검출되면 공개 PR에 원문을 올리지 않고 발급처에서 폐기·교체 여부를 확인한다. PR 중간 커밋도 검사하므로 최종 파일에서 값만 지워서는 해결되지 않는다.
 

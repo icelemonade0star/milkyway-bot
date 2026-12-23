@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 import pyvips
-from playwright.sync_api import Route, expect, sync_playwright
+from playwright.sync_api import Route, expect
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -148,7 +148,7 @@ def test_image_failure_preserves_card_and_reseed_keeps_changes(client):
     assert len(list(config.TAROT_DIR.glob("*.webp"))) == 1
 
 
-def test_operator_browser_batch_retry_and_edit(client):
+def test_operator_browser_batch_retry_and_edit(client, browser):
     failed_once = False
 
     def handle(route: Route):
@@ -163,9 +163,7 @@ def test_operator_browser_batch_retry_and_edit(client):
         route.fulfill(status=response.status_code, body=response.content,
                       content_type=response.headers["content-type"])
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = browser.new_page(viewport={"width": 390, "height": 840})
+    with browser.new_page(viewport={"width": 390, "height": 840}) as page:
         page.route("**/*", handle)
         page.goto(SITE + "/operator")
         expect(page.locator(".card")).to_have_count(78)
@@ -194,7 +192,6 @@ def test_operator_browser_batch_retry_and_edit(client):
         expect(page.locator("#activeCount")).to_have_text("1 / 78")
         page.locator("#missing").select_option("off")
         expect(page.locator(".card")).to_have_count(77)
-        browser.close()
 
 
 def publish(client, keys):
@@ -252,12 +249,10 @@ def open_table(browser, client, fetched):
     return page
 
 
-def test_browser_partial_deck_without_cover(client):
+def test_browser_partial_deck_without_cover(client, browser):
     publish(client, ["major-00"])
     fetched = []
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = open_table(browser, client, fetched)
+    with open_table(browser, client, fetched) as page:
         page.goto(SITE + "/tarot")
         expect(page.get_by_role("radio", name="마이너")).to_be_disabled()
         expect(page.get_by_role("button", name="3장", exact=True)).to_be_disabled()
@@ -268,16 +263,13 @@ def test_browser_partial_deck_without_cover(client):
         page.locator("#next").click()
         page.locator("#reveal").click()
         expect(page.locator(".draw.open")).to_contain_text("바보")
-        browser.close()
 
 
-def test_browser_draw_and_reveal(client):
+def test_browser_draw_and_reveal(client, browser):
     from app.features.operator.deck import DECK
     publish(client, DECK)
     fetched = []
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = open_table(browser, client, fetched)
+    with open_table(browser, client, fetched) as page:
         with page.expect_response(SITE + "/tarot/art/major-17/2") as cover:
             page.goto(SITE + "/tarot")
         assert cover.value.ok
@@ -392,4 +384,3 @@ def test_browser_draw_and_reveal(client):
         expect(page.locator("#picked button")).to_have_count(0)
         expect(page.locator(".slot")).to_have_count(22)
         expect(page.locator("#progress")).to_have_text("0 / 1")
-        browser.close()
