@@ -2,9 +2,16 @@
 
 ## 핵심 요약 (2026-07-18 이관 완료)
 
-운영 PostgreSQL은 `docker-compose.yml`의 `db` 서비스(`postgres:18.1`, `milkywaybot-db-1`)입니다. 호스트에 직접 설치돼 있던 PostgreSQL을 데이터 디렉토리 그대로(`/var/lib/postgresql/18/main` bind mount) 컨테이너로 이전했고, 호스트 쪽 `postgresql@18-main` 서비스는 정지된 상태입니다.
+운영 PostgreSQL은 `docker-compose.yml`의 `db` 서비스(`postgres:18.7`, `milkywaybot-db-1`)입니다. 호스트에 직접 설치돼 있던 PostgreSQL을 데이터 디렉토리 그대로(`/var/lib/postgresql/18/main` bind mount) 컨테이너로 이전했고, 호스트 쪽 `postgresql@18-main` 서비스는 정지된 상태입니다.
 
 `api` 컨테이너는 도커 네트워크 안에서 서비스명 `db:5432`로 직접 접속합니다. **SSH 터널을 거치는 과거 구조는 완전히 폐기됐습니다** — `.env`의 `SSH_HOST`가 비어있으면 `app/core/tunnel.py`의 `ParamikoTunnel`이 터널을 만들지 않고 `config.DB_HOST`(`db`)로 바로 접속합니다.
+
+## PostgreSQL 18 패치 업데이트
+
+- CI는 운영과 같은 18.7 이미지에 빈 테스트 DB를 생성한다. 기존 운영 데이터와 호스트 설정의 호환성은 별도로 확인한다.
+- 배포 전 복원 가능한 백업과 이전 이미지 태그, 호스트의 데이터·설정 경로 및 소유권을 확인한다. DB 컨테이너를 교체하는 동안 연결이 끊기므로 점검 시간을 확보한다.
+- 18.x 내 패치 업데이트에는 일반적으로 덤프·복원이 필요 없다. [18.7 릴리스 노트](https://www.postgresql.org/docs/18/release-18-7.html)와 건너뛴 버전의 마이그레이션 안내를 확인하고 영향받는 인덱스에 한해 재색인 여부를 검토한다. 배포 과정에서 자동 재색인은 하지 않는다.
+- Compose는 DB가 컨테이너 내부 TCP 연결을 받을 수 있을 때 API를 시작한다. 배포 후 `docker compose ps`와 아래 접속 방법으로 `SHOW server_version;`을 확인하고 API 상태와 채팅 세션 복구도 점검한다. DB 시작이 실패하면 데이터 디렉토리를 초기화하지 말고 로그와 마운트를 확인한 뒤 승인된 복구 절차를 따른다.
 
 ## DB에 직접 접속하는 법
 
