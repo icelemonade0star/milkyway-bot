@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import config
 from app.core.database import create_db_engine
+from app.features.operator.cards import initialize_deck
 import app.core.database as db_module
 from app.core.log_archive import run_channel_log_archive
 from app.core.tunnel import ParamikoTunnel
@@ -36,6 +38,13 @@ async def lifespan(app: FastAPI):
     db_module.AsyncSessionLocal = session_factory
     app.state.SessionLocal = session_factory
     app.state.db_pool = engine.pool
+
+    if config.OPERATOR_CHANNEL_IDS:
+        try:
+            await initialize_deck(engine)
+        except Exception as exc:
+            # 선택 기능의 스키마 오류로 기존 채팅 봇까지 중단하지 않는다.
+            print(f"타로카드 초기화 실패 ({type(exc).__name__})")
 
     # 비활성 채널 정리 (30일 이상 방송 없는 채널 인증 삭제) → 세션 복구 전에 실행
     # 실패해도 서비스는 정상 기동

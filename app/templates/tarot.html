@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d1754">
+<title>밀키 타로 · 밀키웨이 봇</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=Gowun+Dodum&display=swap" referrerpolicy="no-referrer" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/static/css/tarot.css">
+</head>
+<body data-view="setup">
+{% if deck and back %}
+<div class="scene" aria-hidden="true">
+  <svg id="far" viewBox="0 0 1600 420" preserveAspectRatio="xMidYMax slice"></svg>
+  <div class="night"></div>
+  <svg id="stars" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"></svg>
+</div>
+<svg id="near" viewBox="0 0 1600 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+
+<header>
+  <div class="brand"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-12Q1.6-1.6 12 0 1.6 1.6 0 12-1.6 1.6-12 0-1.6-1.6 0-12"/></svg>밀키 타로</div>
+  <button class="ghost" id="reset" hidden>처음으로</button>
+  <button class="ghost" id="fullscreen" aria-label="전체 화면" title="전체 화면" hidden>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 10V4H10 M14 4H20V10 M20 14V20H14 M10 20H4V14"/></svg>
+  </button>
+</header>
+
+<main>
+  <section id="setup">
+    <div class="copy">
+      <h1>밀키 타로</h1>
+      <p class="lead">마음속으로 질문을 떠올리고 카드를 섞어 주세요.</p>
+      <form id="options" class="paper">
+        <fieldset>
+          <legend>덱 구성</legend>
+          <div id="decks">
+            <label><input type="radio" name="deck" value="all" checked><span>전체 <b></b></span></label>
+            <label><input type="radio" name="deck" value="major"><span>메이저 <b></b></span></label>
+            <label><input type="radio" name="deck" value="minor"><span>마이너 <b></b></span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>뽑을 카드 수</legend>
+          <div class="count">
+            <div class="stepper">
+              <button type="button" id="less" aria-label="한 장 줄이기">−</button>
+              <input id="amount" type="number" min="1" value="3" required aria-label="뽑을 카드 수">
+              <button type="button" id="more" aria-label="한 장 늘리기">+</button>
+            </div>
+            <div class="quick" id="quick"></div>
+          </div>
+        </fieldset>
+        <label class="toggle">역방향 포함<input id="reverse" type="checkbox" role="switch" checked></label>
+        <button class="primary" id="shuffle" disabled>카드 섞기</button>
+      </form>
+    </div>
+    <div class="stage art" aria-hidden="true">
+      <div class="moon"><i style="left:16%;top:22%;width:13%;height:13%"></i><i style="left:73%;top:15%;width:9%;height:9%"></i><i style="left:84%;top:38%;width:7%;height:7%"></i><i style="left:44%;top:4%;width:8%;height:8%"></i><i style="left:7%;top:46%;width:7%;height:7%"></i></div>
+      <div id="fan"></div>
+    </div>
+  </section>
+
+  <section id="picking" hidden>
+    <div id="rows" class="art" aria-label="카드 번호 선택"></div>
+    <div id="dock" class="paper">
+      <h2>고른 카드 <span id="progress" role="status"></span></h2>
+      <ol id="picked" class="art"></ol>
+      <div class="tools">
+        <button id="clear">모두 취소</button>
+        <button id="reshuffle">다시 섞기</button>
+        <button id="random">무작위 뽑기</button>
+        <label class="toggle"><span><span class="wide">카드 </span>번호 표시</span><input id="showNumbers" type="checkbox" role="switch" autocomplete="off"></label>
+      </div>
+      <button class="primary" id="next">선택 완료</button>
+    </div>
+  </section>
+
+  <section id="reading" hidden>
+    <h2 id="instruction" role="status"></h2>
+    <div id="spread" class="art"></div>
+    <div class="actions">
+      <button class="ghost" id="again">다시 섞기</button>
+      <button id="reveal" class="primary">모두 공개</button>
+    </div>
+  </section>
+
+  <p id="error" role="alert" hidden></p>
+  <dialog id="zoom" aria-labelledby="caption">
+    <button class="nav" id="prev" aria-label="이전 카드"><svg viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
+    <button class="art" id="large" aria-label="확대 닫기"></button>
+    <button class="nav" id="following" aria-label="다음 카드"><svg viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <p id="caption"></p>
+    <button class="ghost" id="close">닫기</button>
+  </dialog>
+</main>
+<script id="data" type="application/json">{{ {"deck": deck, "back": back}|tojson }}</script>
+<script src="/static/js/tarot.js"></script>
+{% else %}
+<main><section class="empty"><h2>카드를 준비하고 있어요</h2><p>아직 공개된 덱이 없어요.</p></section></main>
+{% endif %}
+</body>
+</html>

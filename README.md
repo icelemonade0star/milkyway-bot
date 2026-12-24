@@ -37,7 +37,7 @@ FastAPI와 SQLAlchemy(Async)를 기반으로 구축되었으며, 확장 가능�
 
 ## 🛠️ 기술 스택
 
-- **Language**: Python 3.13+
+- **Language**: Python 3.13 (CI와 배포 버전은 [`.python-version`](.python-version) 참조)
 - **Web Framework**: FastAPI
 - **Database**: PostgreSQL, SQLAlchemy (Async)
 - **Socket**: python-socketio, aiohttp
@@ -57,6 +57,8 @@ chcp 65001
 ## 🚀 설치 및 실행 가이드
 
 ### 1. 프로젝트 클론 및 가상환경 설정
+
+CI와 동일한 Python 패치 버전을 사용하려면 `.python-version`과 `py -3.13 --version` 출력을 비교하세요. Python을 업데이트한 뒤에는 가상환경을 새로 만들고 의존성을 다시 설치하세요.
 
 ```bash
 # 가상환경 생성 (Python 3.13 권장)
@@ -243,3 +245,7 @@ uvicorn app.main:app --reload
 - 백업 중 새 기록은 `chat_client.log`에 이어서 쓰며, 압축 파일 저장을 마친 뒤 백업한 원본을 삭제합니다. 압축에 실패한 원본은 다음 실행에서 다시 처리합니다.
 - 압축 파일은 기본 30일 동안 보관합니다. `.env`의 `CHAT_LOG_BACKUP_RETENTION_DAYS`로 기간을 바꿀 수 있으며, `0`으로 설정하면 압축 파일을 계속 보관합니다.
 - Docker에서는 운영 로그와 백업을 같은 호스트 디렉터리 `./logs`에 저장합니다.
+
+### 밀키 타로
+
+공개된 덱은 누구나 `/tarot`에서 섞고 뽑을 수 있습니다. [방송에서 사용하는 방법과 운영자 설정](docs/operator.md)에서 접근 권한, 이미지 파일명 규칙과 백업 절차를 확인할 수 있습니다.

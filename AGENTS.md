@@ -55,3 +55,9 @@
 - Before reporting completion, delete temporary artifacts created during the task, including screenshots, test output directories, logs, and one-off verification scripts, unless the user explicitly asks to keep them. Adding files to `.gitignore` does not replace cleanup.
 - Delete only files and directories verified to be temporary artifacts. Preserve source files, test fixtures, user files, and requested deliverables; do not delete pre-existing files solely because they are untracked or ignored by Git.
 - If cleanup fails, report the remaining paths and the reason instead of claiming that cleanup is complete.
+
+## 보안 변경 검토
+
+AI와 작업자는 PR에서 인증·권한, 입력 검증, 비밀값 노출, 의존성, 로그에 미치는 영향을 확인한다. 권한 경계가 바뀌면 허용과 거부를 모두 테스트하고, 검증하지 못한 동작과 복구 방법을 기록한다. 관리자 설정은 Notion의 ‘밀키웨이 봇·챗 보안 설정 및 점검 이력’의 확인일과 근거를 먼저 확인한다. 주간 갱신 PR만으로 상시 경고가 활성화됐다고 판단하지 않는다.
+
+긴급 운영 보안 패치는 일반 릴리스 출발점의 예외다. 최신 main에서 [긴급 보안 패치 절차](docs/development.md#긴급-보안-패치)를 따르고, 버전·운영 승인과 전체 CI를 유지한다.

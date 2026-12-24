@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import security
+from app.core import config, security
 from app.core.config import CHZZK_REDIRECT_URL, DASHBOARD_COOKIE_SECURE, TEMPLATE_DIR
 from app.core.database import get_async_db
 from app.features.auth.service import AuthService
@@ -49,6 +49,11 @@ async def callback_auth(
     if not oauth_state or state != oauth_state:
         raise HTTPException(status_code=400, detail="Invalid state")
 
+    state_payload = security.verify_oauth_state_token(state)
+    # 만료된 대시보드 인증이 일반 봇 등록으로 이어지지 않게 한다.
+    if "." in state and (not state_payload or state_payload.get("purpose") != security.OAUTH_STATE_PURPOSE_DASHBOARD):
+        raise HTTPException(status_code=400, detail="로그인을 다시 시도해 주세요.")
+
     if not await platform_auth.get_access_token(code, state):
         raise HTTPException(status_code=400, detail="토큰 발급 실패")
 
@@ -60,14 +65,15 @@ async def callback_auth(
         raise HTTPException(status_code=400, detail="채널 정보를 확인할 수 없습니다.")
 
     auth_service = AuthService(db)
-    state_payload = security.verify_oauth_state_token(state)
-    if state_payload and state_payload.get("purpose") == security.OAUTH_STATE_PURPOSE_DASHBOARD:
+    if state_payload:
         registered_channel = await auth_service.get_auth_token_by_id(AUTH_PLATFORM, channel_id)
-        if not registered_channel:
+        if not registered_channel and channel_id not in config.OPERATOR_CHANNEL_IDS:
             raise HTTPException(status_code=403, detail="등록된 채널만 대시보드에 접근할 수 있습니다.")
 
-        session_token = security.create_dashboard_session_token(channel_id, platform_auth.channel_name)
-        response = RedirectResponse(url="/auth/dashboard", status_code=303)
+        session_token = security.create_dashboard_session_token(
+            channel_id, platform_auth.channel_name, operator_only=not registered_channel,
+        )
+        response = RedirectResponse(url="/auth/dashboard" if registered_channel else "/operator", status_code=303)
         response.delete_cookie("oauth_state")
         response.set_cookie(
             key=security.DASHBOARD_SESSION_COOKIE,
@@ -84,6 +90,6 @@ async def callback_auth(
 
     channel_name = getattr(inserted_data, "channel_name", platform_auth.channel_name)
     return templates.TemplateResponse(
-        "auth_callback.html",
-        {"request": request, "channel_name": channel_name},
+        request=request, name="auth_callback.html",
+        context={"request": request, "channel_name": channel_name},
     )

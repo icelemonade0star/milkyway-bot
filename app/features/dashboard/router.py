@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import security
+from app.core import config, security
 from app.core.config import DASHBOARD_COOKIE_SECURE, MAX_CHAT_RESPONSE_CHARS, TEMPLATE_DIR
 from app.core.database import get_async_db
 from app.features.auth.platforms.chzzk import get_chzzk_auth
@@ -83,18 +83,19 @@ async def dashboard(
     try:
         session = security.verify_dashboard_session_token(dashboard_session)
     except HTTPException:
-        return templates.TemplateResponse("dashboard_login.html", {"request": request})
+        return templates.TemplateResponse(request=request, name="dashboard_login.html")
 
     dashboard_data = await DashboardService(db).get_dashboard_data(DASHBOARD_PLATFORM, session["channel_id"])
     if not dashboard_data:
         raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
 
     return templates.TemplateResponse(
-        "dashboard.html",
-        {
+        request=request, name="dashboard.html",
+        context={
             "request": request,
             "session": session,
             "dashboard": dashboard_data,
+            "is_operator": session["channel_id"] in config.OPERATOR_CHANNEL_IDS,
             "limits": {
                 "max_chat_response_chars": MAX_CHAT_RESPONSE_CHARS,
             },
@@ -118,8 +119,8 @@ async def dashboard_overlay(
     timer_setting = settings_by_kind["timer"]
 
     return templates.TemplateResponse(
-        "dashboard_overlay.html",
-        {
+        request=request, name="dashboard_overlay.html",
+        context={
             "request": request,
             "session": session,
             "channel": channel,

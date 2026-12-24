@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from jinja2 import Environment, FileSystemLoader
-from playwright import sync_api as playwright
 from playwright.sync_api import expect
 
 from app.features.chat_overlay.schemas import TimerOverlayStyleOptions
@@ -20,14 +19,6 @@ def run_server(coroutine):
     # Playwright's sync API already owns an event loop on the test thread.
     with ThreadPoolExecutor(max_workers=1) as executor:
         return executor.submit(asyncio.run, coroutine).result()
-
-
-@pytest.fixture(scope="module")
-def browser():
-    with playwright.sync_playwright() as runtime:
-        instance = runtime.chromium.launch()
-        yield instance
-        instance.close()
 
 
 def open_timer(browser, options, viewport, fallback=False):

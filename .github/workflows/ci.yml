@@ -14,8 +14,12 @@ permissions:
   contents: read
 
 concurrency:
+  # 단순 편집은 코드 검사가 끝난 뒤 같은 입력의 성공 기록을 조회한다.
   group: ci-${{ github.event_name }}-${{ github.event.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' &&
+        !(github.event.action == 'edited' && !github.event.changes.base &&
+          !(github.base_ref == 'main' && github.event.changes.title)) }}
 
 jobs:
   policy:
@@ -23,7 +27,8 @@ jobs:
     uses: ./.github/workflows/pr-policy.yml
 
   dependencies:
-    if: github.event_name == 'pull_request'
+    needs: security
+    if: github.event_name == 'pull_request' && needs.security.outputs.reused != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -42,10 +47,16 @@ jobs:
           bash scripts/audit_dependencies.sh "$BASE_SHA"
 
   security:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      reused: ${{ steps.proof.outputs.reused }}
+      test_step: ${{ steps.proof.outputs.test_step }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -74,14 +85,24 @@ jobs:
             ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact=100 \
             --log-opts="$BASE_SHA..HEAD"
 
+      - name: Match edits and dev merges with a tested PR tree
+        id: proof
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
+        env:
+          METADATA_ONLY: &metadata_only >-
+            ${{ github.event.action == 'edited' && !github.event.changes.base &&
+                !(github.base_ref == 'main' && github.event.changes.title) }}
+          GH_TOKEN: ${{ (github.event_name == 'push' || github.event.action == 'edited') && github.token || '' }}
+        run: python3 scripts/ci_reuse.py
+
   test:
     needs: security
-    if: needs.security.outputs.docs_only == 'false'
+    if: needs.security.outputs.docs_only == 'false' && needs.security.outputs.reused != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18.7
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: milkyway_test
@@ -111,10 +132,8 @@ jobs:
 
     - name: Install dependencies
       run: |
-        pip install -r requirements.txt
-        pip install pytest pytest-anyio requests flake8
-        pip install -r requirements-test.txt
-        python -m playwright install --with-deps chromium
+        python -m pip install -r requirements.txt -r requirements-test.txt pytest pytest-anyio requests flake8
+        python -m playwright install --with-deps --only-shell chromium
 
     - name: Lint with flake8
       run: |
@@ -133,10 +152,11 @@ jobs:
         app/features/chat/clients/chat_client.py app/features/chat_overlay/chzzk_raw_client.py
         app/features/chat_overlay/overlay_manager.py app/features/chat_overlay/router.py
         app/redis/redis_service.py app/core/metrics.py app/features/admin/router.py
-        app/features/chat/session_manager.py scripts/load_chat.py
+        app/features/chat/session_manager.py scripts/load_chat.py scripts/ci_reuse.py
         tests/test_*.py tests/conftest.py scripts/probe_chzzk_raw_chat.py
 
-    - name: Run tests
+    # GitHub가 실행 단계 이름과 성공 여부를 함께 보관하므로 별도 산출물이 필요 없다.
+    - name: ${{ needs.security.outputs.test_step || 'Run tests' }}
       run: pytest tests/
 
     - name: Run overlay JavaScript tests
@@ -151,6 +171,8 @@ jobs:
       - name: Require every applicable check
         shell: bash
         env:
+          METADATA_ONLY: *metadata_only
+          REUSED: ${{ needs.security.outputs.reused }}
           POLICY: ${{ needs.policy.result }}
           DEPENDENCIES: ${{ needs.dependencies.result }}
           SECURITY: ${{ needs.security.result }}
@@ -159,6 +181,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SECURITY" == success ]]
+          if [[ "$REUSED" == true ]]; then
+            [[ "$TEST" == skipped && "$DEPENDENCIES" == skipped ]]
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              [[ "$METADATA_ONLY" == true && "$POLICY" == success ]]
+            else
+              [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/dev ]]
+            fi
+            exit 0
+          fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$POLICY" == success && "$DEPENDENCIES" == success ]]
             if [[ "$DOCS_ONLY" == true ]]; then
