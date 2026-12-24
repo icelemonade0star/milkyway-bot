@@ -37,7 +37,7 @@ FastAPI와 SQLAlchemy(Async)를 기반으로 구축되었으며, 확장 가능�
 
 ## 🛠️ 기술 스택
 
-- **Language**: Python 3.13+
+- **Language**: Python 3.13 (CI와 배포 버전은 [`.python-version`](.python-version) 참조)
 - **Web Framework**: FastAPI
 - **Database**: PostgreSQL, SQLAlchemy (Async)
 - **Socket**: python-socketio, aiohttp
@@ -57,6 +57,8 @@ chcp 65001
 ## 🚀 설치 및 실행 가이드
 
 ### 1. 프로젝트 클론 및 가상환경 설정
+
+CI와 동일한 Python 패치 버전을 사용하려면 `.python-version`과 `py -3.13 --version` 출력을 비교하세요. Python을 업데이트한 뒤에는 가상환경을 새로 만들고 의존성을 다시 설치하세요.
 
 ```bash
 # 가상환경 생성 (Python 3.13 권장)
