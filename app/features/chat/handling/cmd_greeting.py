@@ -6,6 +6,7 @@ from app.features.chat.handling.helpers import (
     get_josa,
     has_platform_emoticon,
     parse_command_and_content,
+    strip_prefix,
 )
 
 logger = logging.getLogger("MessageHandling")
@@ -55,7 +56,9 @@ async def handle_delete_greeting(session, chat_service, channel_id, args, redis_
         await session.send_chat("사용법: !인사삭제 [키워드]")
         return
 
-    keywords_str, _ = parse_command_and_content(args)
+    # 빈 별칭을 없애면 '안녕|' 대신 다른 인사말인 '안녕'이 삭제될 수 있다.
+    raw = strip_prefix(" ".join(args))
+    keywords_str = "|".join(part.strip() for part in raw.split("|"))
     if not keywords_str:
         await session.send_chat("삭제할 키워드를 입력해주세요.")
         return
