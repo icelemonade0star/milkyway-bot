@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -73,6 +75,10 @@ async def callback_auth(
         if registered_channel and not registered_channel.is_active:
             await auth_service.save_default_platform_auth(platform_auth)
             background_tasks.add_task(session_manager.get_or_create_session, channel_id, force_recreate=True)
+        elif registered_channel:
+            # 대시보드를 쓰는 채널이 장기 미방송으로 꺼지지 않도록 유예 기간을 새로 시작한다.
+            registered_channel.updated_at = datetime.now(timezone.utc)
+            await db.commit()
 
         session_token = security.create_dashboard_session_token(
             channel_id, platform_auth.channel_name, operator_only=not registered_channel,

@@ -47,6 +47,14 @@ class AuthService:
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def is_channel_inactive(self, platform: str, platform_channel_id: str) -> bool:
+        """등록돼 있지만 비활성화된 채널인지 확인합니다. 등록되지 않은 채널은 False입니다."""
+        stmt = select(models.V2Channel.is_active).where(
+            models.V2Channel.platform == platform,
+            models.V2Channel.platform_channel_id == platform_channel_id,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is False
+
     async def save_platform_auth(
         self,
         *,
