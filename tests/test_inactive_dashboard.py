@@ -4,7 +4,7 @@ import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 from fastapi import FastAPI
@@ -18,12 +18,13 @@ from app.db.models import V2Channel, V2ChannelLiveState
 from app.exception_handlers import register_exception_handlers
 from app.features.auth.platforms import chzzk
 from app.features.dashboard.router import dashboard_router
+from app.features.dashboard.service import DashboardService
 from app.features.drawing_donation.router import drawing_router
 from app.features.live_state_poller import LiveStatePoller
 from test_channel_settings_postgres import channel_database
 from test_drawing_postgres import postgres_url  # noqa: F401
 
-RECOVERY = "다시 로그인하면"
+RECOVERY = "봇을 다시 활성화했습니다"
 
 
 def client_for(sessions, monkeypatch) -> httpx.AsyncClient:
@@ -38,7 +39,39 @@ def client_for(sessions, monkeypatch) -> httpx.AsyncClient:
         async with sessions() as db:
             yield db
     app.dependency_overrides[get_async_db] = database
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test")
+
+
+def test_policy_and_one_time_recovery_notice(monkeypatch):
+    provider = NS(channel_id="channel", channel_name="test",
+                  get_access_token=AsyncMock(return_value=True), get_user_info=AsyncMock(return_value=True))
+    channel = NS(is_active=True)
+    monkeypatch.setattr(config, "OPERATOR_CHANNEL_IDS", frozenset())
+    monkeypatch.setattr(chzzk, "get_chzzk_auth", lambda db: provider)
+    monkeypatch.setattr(chzzk.AuthService, "get_v2_channel_by_platform_id", AsyncMock(return_value=channel))
+    monkeypatch.setattr(chzzk.AuthService, "save_default_platform_auth", AsyncMock(return_value=provider))
+    monkeypatch.setattr(chzzk.AuthService, "is_channel_inactive", AsyncMock(return_value=False))
+    monkeypatch.setattr(chzzk.session_manager, "get_or_create_session", AsyncMock())
+    monkeypatch.setattr(DashboardService, "get_dashboard_data", AsyncMock(return_value={"auth": provider, "stats": {}}))
+
+    async def run():
+        async with client_for(MagicMock(), monkeypatch) as client:
+            async def login(state):
+                client.cookies.set("oauth_state", state)
+                return await client.get("/callback", params={"code": "test", "state": state}, follow_redirects=True)
+
+            assert "30일" in (await login("registration")).text
+            state = security.create_oauth_state_token(security.OAUTH_STATE_PURPOSE_DASHBOARD)
+            normal = await login(state)
+            assert "30일" in normal.text and RECOVERY not in normal.text
+            channel.is_active = False
+            assert RECOVERY in (await login(state)).text
+            refreshed = await client.get("/auth/dashboard")
+            assert "30일" in refreshed.text and RECOVERY not in refreshed.text
+            monkeypatch.setattr(config, "OPERATOR_CHANNEL_IDS", frozenset({"channel"}))
+            assert "30일" not in (await client.get("/auth/dashboard")).text
+
+    asyncio.run(run())
 
 
 async def age_channel(sessions, **values):
@@ -94,7 +127,7 @@ def test_inactive_channel_is_guided_to_log_in_again(postgres_url, monkeypatch): 
 
             await age_channel(sessions, is_active=False)
             page = await client.get("/auth/dashboard", headers=html)
-            assert page.status_code == 200 and RECOVERY in page.text
+            assert page.status_code == 200 and RECOVERY not in page.text and 'role="alert"' not in page.text
             assert 'href="/auth/dashboard/login"' in page.text
             for path in ["overlay", "drawing", "drawing/playback"]:
                 response = await client.get(f"/auth/dashboard/{path}", headers=html)
@@ -105,5 +138,5 @@ def test_inactive_channel_is_guided_to_log_in_again(postgres_url, monkeypatch): 
                 await client.post("/auth/dashboard/greetings", json={"keyword": "안녕", "response": "응답"}),
                 await client.get("/auth/dashboard/drawing/queue"),
             ]:
-                assert response.status_code == 403 and RECOVERY in response.json()["error"]
+                assert response.status_code == 403 and "다시 로그인" in response.json()["error"]
     asyncio.run(run())

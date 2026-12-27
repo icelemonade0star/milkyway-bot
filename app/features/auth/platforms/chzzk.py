@@ -14,6 +14,7 @@ from app.platforms.constants import PLATFORM_CHZZK
 from app.platforms.registry import get_auth_provider
 
 AUTH_PLATFORM = PLATFORM_CHZZK
+RESTORED_COOKIE = "bot_restored"
 
 chzzk_auth_router = APIRouter(tags=["auth:chzzk"])
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -72,7 +73,8 @@ async def callback_auth(
         if not registered_channel and channel_id not in config.OPERATOR_CHANNEL_IDS:
             raise HTTPException(status_code=403, detail="등록된 채널만 대시보드에 접근할 수 있습니다.")
 
-        if registered_channel and not registered_channel.is_active:
+        restored = registered_channel is not None and not registered_channel.is_active
+        if restored:
             await auth_service.save_default_platform_auth(platform_auth)
             background_tasks.add_task(session_manager.get_or_create_session, channel_id, force_recreate=True)
         elif registered_channel:
@@ -85,6 +87,11 @@ async def callback_auth(
         )
         response = RedirectResponse(url="/auth/dashboard" if registered_channel else "/operator", status_code=303)
         response.delete_cookie("oauth_state")
+        if restored or RESTORED_COOKIE in request.cookies:
+            response.set_cookie(
+                RESTORED_COOKIE, "1", max_age=60 if restored else 0,
+                httponly=True, secure=DASHBOARD_COOKIE_SECURE, samesite="lax",
+            )
         response.set_cookie(
             key=security.DASHBOARD_SESSION_COOKIE,
             value=session_token,
@@ -101,5 +108,5 @@ async def callback_auth(
     channel_name = getattr(inserted_data, "channel_name", platform_auth.channel_name)
     return templates.TemplateResponse(
         request=request, name="auth_callback.html",
-        context={"request": request, "channel_name": channel_name},
+        context={"channel_name": channel_name, "is_operator": channel_id in config.OPERATOR_CHANNEL_IDS},
     )
