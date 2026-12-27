@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from types import SimpleNamespace as NS
 from typing import cast
@@ -9,12 +10,14 @@ import httpx
 import pytest
 import socketio
 from aiohttp import ClientWebSocketResponse, web
+from sqlalchemy.exc import IntegrityError
 
 os.environ.setdefault("CLIENT_SECRET", "test-client-secret")
 
 from app.features.chat.clients import chat_client
 from app.features.chat.handling import events
 from app.features.chat import session_manager, session_watchdog
+from app.features.drawing_donation import service as drawing_service
 from app.core import database
 from app.platforms.chzzk import chat
 
@@ -61,6 +64,33 @@ def test_events_reach_separate_handlers_without_losing_fields(monkeypatch, event
     selected.assert_awaited_once_with("channel", payload)
     other.assert_not_awaited()
     message.assert_not_awaited()
+
+
+@pytest.mark.parametrize("event", ["DONATION", "SUBSCRIPTION", "DB_FAILURE"])
+def test_event_logs_leave_out_personal_data(monkeypatch, caplog, event):
+    monkeypatch.setattr(events, "get_channel_logger", lambda name: logging.getLogger("test-events"))
+    payload = {
+        "donationType": "CHAT", "donatorChannelId": "donor-id", "donatorNickname": "후원자이름",
+        "payAmount": "98765", "donationText": "비밀메시지 #그림1234",
+        "subscriberChannelId": "subscriber-id", "subscriberNickname": "구독자이름",
+        "tierNo": 2, "tierName": "브랜드이름", "month": 77,
+    }
+    if event == "DB_FAILURE":
+        # SQLAlchemy 오류 문구에는 저장하려던 값이 함께 들어간다.
+        error = IntegrityError("INSERT", {"nickname": "후원자이름", "amount": 98765}, Exception("db"))
+        assert "후원자이름" in str(error)
+        context = MagicMock()
+        context.__aenter__ = AsyncMock(side_effect=error)
+        monkeypatch.setattr(database, "get_session_factory", lambda: lambda: context)
+        monkeypatch.setattr(drawing_service, "drawing_tags", lambda text: ["tag"])
+    else:
+        monkeypatch.setattr(drawing_service, "drawing_tags", lambda text: [])
+    receive = events.on_subscription if event == "SUBSCRIPTION" else events.on_donation
+    with caplog.at_level(logging.DEBUG, logger="test-events"):
+        asyncio.run(receive("channel", payload))
+    assert len(caplog.records) == (2 if event == "DB_FAILURE" else 1)
+    for private in ("donor-id", "후원자이름", "98765", "비밀메시지", "subscriber-id", "구독자이름", "브랜드이름", "77"):
+        assert private not in caplog.text
 
 
 @pytest.mark.parametrize("event", ["SYSTEM", "CHAT", "DONATION", "SUBSCRIPTION"])
