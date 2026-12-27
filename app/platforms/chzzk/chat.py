@@ -1,6 +1,5 @@
 import httpx
 import asyncio
-import random
 
 import app.core.config as config
 import app.features.chat.clients.chat_client as chat_client
@@ -211,16 +210,6 @@ class ChzzkSessions:
             return False
 
     async def send_chat(self, message: str):
-        message = message.strip()
-        if not message:
-            return False
-
-        # 파이프(|)로 구분된 메시지 처리 (랜덤 발송)
-        if '|' in message:
-            options = [m.strip() for m in message.split('|') if m.strip()]
-            if options:
-                message = random.choice(options)
-
         message = message.strip()
         if not message:
             return False

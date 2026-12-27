@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -12,6 +14,7 @@ from app.platforms.constants import PLATFORM_CHZZK
 from app.platforms.registry import get_auth_provider
 
 AUTH_PLATFORM = PLATFORM_CHZZK
+RESTORED_COOKIE = "bot_restored"
 
 chzzk_auth_router = APIRouter(tags=["auth:chzzk"])
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -66,15 +69,29 @@ async def callback_auth(
 
     auth_service = AuthService(db)
     if state_payload:
-        registered_channel = await auth_service.get_auth_token_by_id(AUTH_PLATFORM, channel_id)
+        registered_channel = await auth_service.get_v2_channel_by_platform_id(AUTH_PLATFORM, channel_id, lock=True)
         if not registered_channel and channel_id not in config.OPERATOR_CHANNEL_IDS:
             raise HTTPException(status_code=403, detail="등록된 채널만 대시보드에 접근할 수 있습니다.")
+
+        restored = registered_channel is not None and not registered_channel.is_active
+        if restored:
+            await auth_service.save_default_platform_auth(platform_auth)
+            background_tasks.add_task(session_manager.get_or_create_session, channel_id, force_recreate=True)
+        elif registered_channel:
+            # 대시보드를 쓰는 채널이 장기 미방송으로 꺼지지 않도록 유예 기간을 새로 시작한다.
+            registered_channel.updated_at = datetime.now(timezone.utc)
+            await db.commit()
 
         session_token = security.create_dashboard_session_token(
             channel_id, platform_auth.channel_name, operator_only=not registered_channel,
         )
         response = RedirectResponse(url="/auth/dashboard" if registered_channel else "/operator", status_code=303)
         response.delete_cookie("oauth_state")
+        if restored or RESTORED_COOKIE in request.cookies:
+            response.set_cookie(
+                RESTORED_COOKIE, "1", max_age=60 if restored else 0,
+                httponly=True, secure=DASHBOARD_COOKIE_SECURE, samesite="lax",
+            )
         response.set_cookie(
             key=security.DASHBOARD_SESSION_COOKIE,
             value=session_token,
@@ -91,5 +108,5 @@ async def callback_auth(
     channel_name = getattr(inserted_data, "channel_name", platform_auth.channel_name)
     return templates.TemplateResponse(
         request=request, name="auth_callback.html",
-        context={"request": request, "channel_name": channel_name},
+        context={"channel_name": channel_name, "is_operator": channel_id in config.OPERATOR_CHANNEL_IDS},
     )

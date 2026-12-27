@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import config, security
 from app.core.config import DASHBOARD_COOKIE_SECURE, MAX_CHAT_RESPONSE_CHARS, TEMPLATE_DIR
 from app.core.database import get_async_db
-from app.features.auth.platforms.chzzk import get_chzzk_auth
+from app.features.auth.platforms.chzzk import RESTORED_COOKIE, get_chzzk_auth
 from app.features.auth.service import AuthService
 from app.features.chat_overlay.schemas import (
     ChatOverlayPresetSaveRequest,
@@ -46,8 +46,20 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 DASHBOARD_PLATFORM = PLATFORM_CHZZK
 
 
-def get_dashboard_session(dashboard_session: str = Cookie(None)):
-    return security.verify_dashboard_session_token(dashboard_session)
+INACTIVE_CHANNEL_DETAIL = "대시보드에 다시 로그인해주세요."
+
+
+async def get_dashboard_session(
+    request: Request,
+    dashboard_session: str = Cookie(None),
+    db: AsyncSession = Depends(get_async_db),
+):
+    session = security.verify_dashboard_session_token(dashboard_session)
+    if await AuthService(db).is_channel_inactive(DASHBOARD_PLATFORM, session["channel_id"]):
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            raise HTTPException(303, INACTIVE_CHANNEL_DETAIL, headers={"Location": "/auth/dashboard"})
+        raise HTTPException(403, INACTIVE_CHANNEL_DETAIL)
+    return session
 
 
 @dashboard_router.get("/login")
@@ -85,14 +97,19 @@ async def dashboard(
     except HTTPException:
         return templates.TemplateResponse(request=request, name="dashboard_login.html")
 
+    if await AuthService(db).is_channel_inactive(DASHBOARD_PLATFORM, session["channel_id"]):
+        return templates.TemplateResponse(request=request, name="dashboard_login.html")
+
     dashboard_data = await DashboardService(db).get_dashboard_data(DASHBOARD_PLATFORM, session["channel_id"])
     if not dashboard_data:
         raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
 
-    return templates.TemplateResponse(
+    restored = request.cookies.get(RESTORED_COOKIE) == "1"
+    response = templates.TemplateResponse(
         request=request, name="dashboard.html",
         context={
             "request": request,
+            "restored": restored,
             "session": session,
             "dashboard": dashboard_data,
             "is_operator": session["channel_id"] in config.OPERATOR_CHANNEL_IDS,
@@ -101,6 +118,9 @@ async def dashboard(
             },
         },
     )
+    if restored:
+        response.delete_cookie(RESTORED_COOKIE)
+    return response
 
 
 @dashboard_router.get("/overlay", response_class=HTMLResponse)

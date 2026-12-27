@@ -40,13 +40,14 @@ def test_operator_checks_every_route_and_rechecks_revocation(operator, monkeypat
     assert client.get("/operator").status_code == 401
     client.cookies.set("dashboard_session", security.create_dashboard_session_token("other"))
     for method, path in [("GET", "/operator"), ("GET", IMAGE_URL), ("PUT", IMAGE_URL + "?version=1"),
-                         ("PATCH", "/operator/tarot/cups-12")]:
+                         ("PATCH", "/operator/tarot/cups-12"), ("POST", "/operator/tarot/activate")]:
         assert client.request(method, path, headers=HEADERS).status_code == 403
     client.cookies.set("dashboard_session", operator)
     with pytest.raises(HTTPException):
         security.verify_dashboard_session_token(operator)
     assert client.put(IMAGE_URL + "?version=1", headers={**HEADERS, "Origin": "https://other.test"}).status_code == 403
     assert client.put(IMAGE_URL + "?version=1", headers={"Origin": SITE}).status_code == 403
+    assert client.post("/operator/tarot/activate", headers={"Origin": SITE}).status_code == 403
     monkeypatch.setattr(config, "OPERATOR_CHANNEL_IDS", frozenset())
     assert client.get("/operator").status_code == 403
 
@@ -57,12 +58,12 @@ def test_dashboard_oauth_allows_operator_without_registering_bot(operator, monke
     provider = SimpleNamespace(get_access_token=AsyncMock(return_value=True), get_user_info=AsyncMock(return_value=True),
                                channel_id="owner", channel_name="operator")
     monkeypatch.setattr(chzzk, "get_chzzk_auth", lambda db: provider)
-    monkeypatch.setattr(chzzk.AuthService, "get_auth_token_by_id", AsyncMock(return_value=None))
+    monkeypatch.setattr(chzzk.AuthService, "get_v2_channel_by_platform_id", AsyncMock(return_value=None))
     create_bot = AsyncMock()
     monkeypatch.setattr(chzzk.AuthService, "save_default_platform_auth", create_bot)
     app = FastAPI()
     app.include_router(chzzk.chzzk_auth_router)
-    app.dependency_overrides[get_async_db] = lambda: None
+    app.dependency_overrides[get_async_db] = lambda: SimpleNamespace(commit=AsyncMock())
     client = TestClient(app, base_url=SITE, follow_redirects=False)
 
     def login(state):
@@ -79,11 +80,19 @@ def test_dashboard_oauth_allows_operator_without_registering_bot(operator, monke
     provider.channel_id = "other"
     assert login(state).status_code == 403
     assert login(state + "invalid").status_code == 400
-    monkeypatch.setattr(chzzk.AuthService, "get_auth_token_by_id", AsyncMock(return_value=True))
+    monkeypatch.setattr(chzzk.AuthService, "get_v2_channel_by_platform_id",
+                        AsyncMock(return_value=SimpleNamespace(is_active=True)))
     registered = login(state)
     assert registered.headers["location"] == "/auth/dashboard"
     assert security.verify_dashboard_session_token(registered.cookies["dashboard_session"])["channel_id"] == "other"
     create_bot.assert_not_awaited()
+    reconnect = AsyncMock()
+    monkeypatch.setattr(chzzk.session_manager, "get_or_create_session", reconnect)
+    monkeypatch.setattr(chzzk.AuthService, "get_v2_channel_by_platform_id",
+                        AsyncMock(return_value=SimpleNamespace(is_active=False)))
+    assert login(state).headers["location"] == "/auth/dashboard"
+    create_bot.assert_awaited_once_with(provider)
+    reconnect.assert_awaited_once_with("other", force_recreate=True)
 
 
 @pytest.fixture
@@ -148,6 +157,26 @@ def test_image_failure_preserves_card_and_reseed_keeps_changes(client):
     assert len(list(config.TAROT_DIR.glob("*.webp"))) == 1
 
 
+def test_first_upload_and_atomic_activation(client):
+    path = "/operator/tarot/activate"
+    for key in ["cups-12", "major-00"]:
+        url = f"/operator/tarot/images/{key}"
+        assert client.put(url + "?version=1", headers=HEADERS, content=png()).json()["active"]
+        body = {"name": "카드", "english": "Card", "active": False, "version": 2}
+        assert client.patch(f"/operator/tarot/{key}", headers=HEADERS, json=body).status_code == 200
+        assert not client.put(url + "?version=3", headers=HEADERS, content=png()).json()["active"]
+
+    def activate(**versions):
+        return client.post(path, headers=HEADERS, json={"versions": versions})
+
+    assert activate(back=1).status_code == 422
+    assert activate(**{"cups-12": 4, "major-01": 1}).status_code == 409
+    assert activate(**{"cups-12": 4, "major-00": 3}).status_code == 409
+    result = activate(**{"cups-12": 4, "major-00": 4})
+    assert {row["id"] for row in result.json() if row["active"] and row["version"] == 5} == {"cups-12", "major-00"}
+    assert not client.get("/operator").context["back"]["active"]
+
+
 def test_operator_browser_batch_retry_and_edit(client, browser):
     failed_once = False
 
@@ -183,7 +212,7 @@ def test_operator_browser_batch_retry_and_edit(client, browser):
         expect(page.locator(".card")).to_have_count(1)
         page.locator(".card").click()
         page.locator("[name=name]").fill("컵 나이트 수정")
-        page.locator("#active").check()
+        page.locator("#active").uncheck()
         page.get_by_role("button", name="저장").click()
         expect(page.locator("#editor")).not_to_be_visible()
         page.reload()
@@ -192,11 +221,26 @@ def test_operator_browser_batch_retry_and_edit(client, browser):
         expect(page.locator("#activeCount")).to_have_text("1 / 78")
         page.locator("#missing").select_option("off")
         expect(page.locator(".card")).to_have_count(77)
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.locator("#activateAll").click()
+        expect(page.locator("#activeCount")).to_have_text("1 / 78")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#activateAll").click()
+        expect(page.locator("#activeCount")).to_have_text("2 / 78")
+        expect(page.locator("#activateAll")).to_be_disabled()
+        page.locator(".card").first.click()
+        expect(page.locator("#active")).not_to_be_visible()
+        page.locator("#single").set_input_files({"name": "card.png", "mimeType": "image/png", "buffer": png()})
+        expect(page.locator("#activeCount")).to_have_text("2 / 78")
+        page.get_by_role("button", name="저장").click()
+        expect(page.locator("#activeCount")).to_have_text("3 / 78")
+        page.reload()
+        expect(page.locator("#activeCount")).to_have_text("3 / 78")
 
 
 def publish(client, keys):
     for key in [*keys, "back"]:
-        response = client.put(f"/operator/tarot/images/{key}?version=1&activate=true", headers=HEADERS, content=png())
+        response = client.put(f"/operator/tarot/images/{key}?version=1", headers=HEADERS, content=png())
         assert response.status_code == 200
         if key == "back":
             assert not response.json()["active"]
@@ -208,6 +252,9 @@ def publish(client, keys):
 def test_public_table_only_serves_published_versions(client):
     publish(client, ["major-00"])
     assert client.put(IMAGE_URL + "?version=1", headers=HEADERS, content=png()).status_code == 200
+    assert [row["id"] for row in client.get("/tarot").context["deck"]] == ["major-00", "cups-12"]
+    inactive = {"name": "컵 나이트", "english": "Knight", "version": 2, "active": False}
+    assert client.patch("/operator/tarot/cups-12", headers=HEADERS, json=inactive).status_code == 200
     art = "/tarot/art/major-00/2"
     headers = {"X-Tarot-Table": "1"}
     session = client.cookies.get("dashboard_session")
@@ -218,6 +265,7 @@ def test_public_table_only_serves_published_versions(client):
     assert client.get(art).status_code == 404
     assert client.get(art, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code == 404
     assert client.get("/tarot/art/cups-12/2", headers=headers).status_code == 404
+    assert client.get("/tarot/art/cups-12/3", headers=headers).status_code == 404
     assert client.get("/tarot/art/major-00/1", headers=headers).status_code == 404
     response = client.get(art, headers=headers)
     assert response.headers["content-type"] == "image/webp"

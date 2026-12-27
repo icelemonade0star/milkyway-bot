@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 import logging
 
+from asyncpg import PostgresError
 from fastapi import Depends
+from sqlalchemy.exc import SQLAlchemyError
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete, func
+from sqlalchemy import select, update
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from app.db import models
@@ -12,6 +14,10 @@ from app.db import models
 from app.core.database import get_async_db
 
 logger = logging.getLogger("AuthService")
+
+
+class AuthLookupError(RuntimeError):
+    """인증 정보가 없는 경우와 DB 조회 실패를 구분한다."""
 
 
 def _invalidate_redis_channel_key(platform: str, platform_channel_id: str):
@@ -37,13 +43,23 @@ class AuthService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_v2_channel_by_platform_id(self, platform: str, platform_channel_id: str):
+    async def get_v2_channel_by_platform_id(self, platform: str, platform_channel_id: str, *, lock: bool = False):
         stmt = select(models.V2Channel).where(
             models.V2Channel.platform == platform,
             models.V2Channel.platform_channel_id == platform_channel_id,
         )
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def is_channel_inactive(self, platform: str, platform_channel_id: str) -> bool:
+        """등록돼 있지만 비활성화된 채널인지 확인합니다. 등록되지 않은 채널은 False입니다."""
+        stmt = select(models.V2Channel.is_active).where(
+            models.V2Channel.platform == platform,
+            models.V2Channel.platform_channel_id == platform_channel_id,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is False
 
     async def save_platform_auth(
         self,
@@ -59,7 +75,7 @@ class AuthService:
         raw_token_response: dict | None = None,
         profile_image_url: str | None = None,
     ):
-        channel = await self.get_v2_channel_by_platform_id(platform, platform_channel_id)
+        channel = await self.get_v2_channel_by_platform_id(platform, platform_channel_id, lock=True)
         if not channel:
             channel = models.V2Channel(
                 platform=platform,
@@ -75,6 +91,7 @@ class AuthService:
             if profile_image_url is not None:
                 channel.profile_image_url = profile_image_url
             channel.is_active = True
+            channel.updated_at = datetime.now(timezone.utc)
 
         config_exists = await self.db.get(models.V2ChannelConfig, channel.id)
         if not config_exists:
@@ -181,6 +198,7 @@ class AuthService:
                 .where(
                     models.V2Channel.platform == platform,
                     models.V2Channel.platform_channel_id == channel_id,
+                    models.V2Channel.is_active.is_(True),
                 )
             )
             row = (await self.db.execute(stmt)).one_or_none()
@@ -199,9 +217,9 @@ class AuthService:
                 created_at=channel.created_at,
                 updated_at=channel.updated_at,
             )
-        except Exception as e:
-            logger.error("인증 토큰 조회 실패: %s", e)
-            return None
+        except (OSError, SQLAlchemyError, PostgresError) as exc:
+            logger.error("인증 토큰 조회 실패: %s", type(exc).__name__)
+            raise AuthLookupError("인증 정보를 조회할 수 없습니다.") from None
         
     async def update_auth_token(self, platform: str, channel_id: str, data: dict):
         
@@ -258,93 +276,6 @@ class AuthService:
 
         _invalidate_redis_channel_key(platform, channel_id)
         return True
-
-    async def cleanup_inactive_channels(self, platform: str, days: int = 30) -> list[str]:
-        """비활성 채널의 인증 정보를 삭제합니다. 반환: 삭제된 channel_id 목록
-
-        삭제 대상:
-        - 스트림 기록 있음 + 가장 최근 방송이 {days}일 초과
-        - 스트림 기록 없음 + 인증 등록일이 {days}일 초과 (방치된 신규 등록)
-        """
-        try:
-            cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-
-            # Case 1: 스트림 기록 있음 + 최근 방송이 cutoff 이전
-            case1 = (
-                select(models.V2Channel.platform_channel_id)
-                .join(models.V2StreamSession, models.V2Channel.id == models.V2StreamSession.channel_id)
-                .where(models.V2Channel.platform == platform)
-                .group_by(models.V2Channel.id)
-                .having(func.max(models.V2StreamSession.opened_at) < cutoff)
-            )
-
-            # Case 2: 스트림 기록 없음 + 등록일이 cutoff 이전
-            stream_exists = (
-                select(models.V2StreamSession.channel_id)
-                .where(models.V2StreamSession.channel_id == models.V2Channel.id)
-                .correlate(models.V2Channel)
-                .exists()
-            )
-            case2 = (
-                select(models.V2Channel.platform_channel_id)
-                .where(models.V2Channel.platform == platform)
-                .where(models.V2Channel.created_at < cutoff)
-                .where(~stream_exists)
-            )
-
-            from sqlalchemy import union
-            combined = union(case1, case2).subquery()
-            result = await self.db.execute(select(combined.c.channel_id))
-            inactive_ids = result.scalars().all()
-
-            if not inactive_ids:
-                return []
-
-            inactive_channels = (await self.db.execute(
-                select(models.V2Channel).where(
-                    models.V2Channel.platform == platform,
-                    models.V2Channel.platform_channel_id.in_(inactive_ids),
-                )
-            )).scalars().all()
-
-            await self.db.execute(
-                delete(models.V2Channel).where(
-                    models.V2Channel.platform == platform,
-                    models.V2Channel.platform_channel_id.in_(inactive_ids),
-                )
-            )
-            await self.db.commit()
-
-            for channel_id in inactive_ids:
-                _invalidate_redis_channel_key(platform, channel_id)
-
-            # Redis 캐시 정리 (실패해도 DB 삭제는 이미 완료됐으므로 무시)
-            try:
-                from app.redis.redis_service import RedisChannelKey, RedisConfigService, redis_client
-
-                keys_to_delete = []
-                for channel in inactive_channels:
-                    redis_channel = RedisChannelKey(
-                        channel.platform,
-                        channel.platform_channel_id,
-                        str(channel.id),
-                    )
-                    keys_to_delete += [
-                        RedisConfigService.get_greetings_key(redis_channel),
-                        RedisConfigService.get_prefix_key(redis_channel),
-                        RedisConfigService.get_live_status_key(redis_channel),
-                    ]
-                if keys_to_delete:
-                    await redis_client.delete(*keys_to_delete)
-            except Exception as e:
-                logger.warning("Redis 캐시 정리 실패 (무시): %s", e)
-
-            return list(inactive_ids)
-
-        except Exception as e:
-            await self.db.rollback()
-            logger.error("비활성 채널 정리 실패: %s", e)
-            return []
 
 
 async def get_auth_service(db: AsyncSession = Depends(get_async_db)):

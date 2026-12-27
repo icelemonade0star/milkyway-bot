@@ -269,7 +269,7 @@ async function save(kind) {
     });
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || "저장하지 못했습니다.");
+        throw new Error(data.error || data.detail || "저장하지 못했습니다.");
     }
     const data = await response.json();
     if (data.style_options) {
@@ -579,7 +579,7 @@ async function savePreset(event) {
     });
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || "프리셋을 저장하지 못했습니다.");
+        throw new Error(data.error || data.detail || "프리셋을 저장하지 못했습니다.");
     }
     const data = await response.json();
     config.presets = [data.preset, ...config.presets.filter((preset) => preset.id !== data.preset.id)];
@@ -593,7 +593,7 @@ async function applyPreset(id) {
     const response = await fetch(config.presetApplyUrl(id), {method: "POST"});
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || "프리셋을 적용하지 못했습니다.");
+        throw new Error(data.error || data.detail || "프리셋을 적용하지 못했습니다.");
     }
     const data = await response.json();
     setControlValues("chat", data.preset.style_options);
@@ -611,7 +611,7 @@ async function deletePreset(id) {
     const response = await fetch(config.presetDeleteUrl(id), {method: "DELETE"});
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || "프리셋을 삭제하지 못했습니다.");
+        throw new Error(data.error || data.detail || "프리셋을 삭제하지 못했습니다.");
     }
     const deleted = config.presets.find((p) => p.id === id);
     if (deleted && deleted.name === activePresetName) {

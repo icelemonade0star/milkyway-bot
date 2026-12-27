@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.redis.redis_service import RedisConfigService
 from app.features.chat.service import ChatService
 from app.features.chat.handling.helpers import CHAT_PLATFORM, ADMIN_SYSTEM_COMMANDS, ADMIN_ROLES, system_command_name
-from app.features.chat.handling.placeholders import has_attendance_placeholders, render_placeholders
+from app.features.chat.handling.placeholders import has_attendance_placeholders, render_response
 from app.features.chat.handling.attendance import (
     fire_attendance_task,
     handle_custom_attendance,
@@ -62,13 +62,13 @@ async def on_message(channel_id: str, message_text: str, role: str, user_id: str
                     session = session_manager.get_existing_session(channel_id)
                     if session:
                         if attendance_result and attendance_result.get("status") in {"checked", "already_checked"}:
-                            await session.send_chat(render_placeholders(greeting_resp, user_name, attendance_result))
+                            await session.send_chat(render_response(greeting_resp, user_name, attendance_result))
                         else:
                             await session.send_chat(f"@{user_name}님 안녕하세요!")
                 elif greeting_resp:
                     session = session_manager.get_existing_session(channel_id)
                     if session:
-                        await session.send_chat(render_placeholders(greeting_resp, user_name, attendance_result))
+                        await session.send_chat(render_response(greeting_resp, user_name, attendance_result))
 
                 if not attendance_attempted:
                     fire_attendance_task(channel_id, user_id, user_name)

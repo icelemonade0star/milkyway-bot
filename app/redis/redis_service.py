@@ -268,9 +268,11 @@ class RedisConfigService:
         # | 로 구분된 키워드 처리
         keywords = [k.strip() for k in keyword.split('|') if k.strip()]
 
+        message = message.casefold()
         for k in keywords:
+            k = k.casefold()
             # 1. 키워드가 아예 없으면 다음으로
-            if k.lower() not in message.lower():
+            if k not in message:
                 continue
 
             # 2. 정규표현식
@@ -278,8 +280,7 @@ class RedisConfigService:
             # (?:...)+: 키워드가 1번 이상 반복됨 (비캡처 그룹)
             # (?!\w): 뒤 경계 확인 (뒤에 문자 없음)
             pattern = rf"(?<!\w)(?:{re.escape(k)})+(?!\w)"
-            # re.IGNORECASE를 추가하여 영어 인사말(Hi/hi)도 구분 없이 인식하도록 개선
-            if re.search(pattern, message, re.IGNORECASE):
+            if re.search(pattern, message):
                 return True
         
         return False

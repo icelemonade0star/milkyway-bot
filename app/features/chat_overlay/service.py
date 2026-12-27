@@ -412,6 +412,7 @@ class ChatOverlayService:
             select(models.V2Channel).where(
                 models.V2Channel.platform == platform,
                 models.V2Channel.platform_channel_id == platform_channel_id,
+                models.V2Channel.is_active.is_(True),
             )
         )
         return result.scalar_one_or_none()

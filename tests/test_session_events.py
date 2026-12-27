@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from types import SimpleNamespace as NS
 from typing import cast
@@ -9,12 +10,14 @@ import httpx
 import pytest
 import socketio
 from aiohttp import ClientWebSocketResponse, web
+from sqlalchemy.exc import IntegrityError
 
 os.environ.setdefault("CLIENT_SECRET", "test-client-secret")
 
 from app.features.chat.clients import chat_client
 from app.features.chat.handling import events
 from app.features.chat import session_manager, session_watchdog
+from app.features.drawing_donation import service as drawing_service
 from app.core import database
 from app.platforms.chzzk import chat
 
@@ -61,6 +64,33 @@ def test_events_reach_separate_handlers_without_losing_fields(monkeypatch, event
     selected.assert_awaited_once_with("channel", payload)
     other.assert_not_awaited()
     message.assert_not_awaited()
+
+
+@pytest.mark.parametrize("event", ["DONATION", "SUBSCRIPTION", "DB_FAILURE"])
+def test_event_logs_leave_out_personal_data(monkeypatch, caplog, event):
+    monkeypatch.setattr(events, "get_channel_logger", lambda name: logging.getLogger("test-events"))
+    payload = {
+        "donationType": "CHAT", "donatorChannelId": "donor-id", "donatorNickname": "후원자이름",
+        "payAmount": "98765", "donationText": "비밀메시지 #그림1234",
+        "subscriberChannelId": "subscriber-id", "subscriberNickname": "구독자이름",
+        "tierNo": 2, "tierName": "브랜드이름", "month": 77,
+    }
+    if event == "DB_FAILURE":
+        # SQLAlchemy 오류 문구에는 저장하려던 값이 함께 들어간다.
+        error = IntegrityError("INSERT", {"nickname": "후원자이름", "amount": 98765}, Exception("db"))
+        assert "후원자이름" in str(error)
+        context = MagicMock()
+        context.__aenter__ = AsyncMock(side_effect=error)
+        monkeypatch.setattr(database, "get_session_factory", lambda: lambda: context)
+        monkeypatch.setattr(drawing_service, "drawing_tags", lambda text: ["tag"])
+    else:
+        monkeypatch.setattr(drawing_service, "drawing_tags", lambda text: [])
+    receive = events.on_subscription if event == "SUBSCRIPTION" else events.on_donation
+    with caplog.at_level(logging.DEBUG, logger="test-events"):
+        asyncio.run(receive("channel", payload))
+    assert len(caplog.records) == (2 if event == "DB_FAILURE" else 1)
+    for private in ("donor-id", "후원자이름", "98765", "비밀메시지", "subscriber-id", "구독자이름", "브랜드이름", "77"):
+        assert private not in caplog.text
 
 
 @pytest.mark.parametrize("event", ["SYSTEM", "CHAT", "DONATION", "SUBSCRIPTION"])
@@ -528,6 +558,39 @@ def test_manager_keeps_chat_when_optional_permissions_are_missing(monkeypatch, c
         assert manager.active_sessions == ({"channel": old_session} if force_recreate else {})
         old_session.socket_client.disconnect.assert_not_awaited()
         session.socket_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_startup_retries_credential_query_until_db_answers(monkeypatch, registered):
+    manager = session_manager.SessionManager()
+    factory = MagicMock()
+    db = factory.return_value.__aenter__.return_value
+    channel = NS(platform_channel_id="channel", channel_name="test", created_at=None, updated_at=None)
+    credential = NS(access_token="fixture", refresh_token=None, expires_at=None)
+    result = NS(one_or_none=lambda: (channel, credential) if registered else None)
+    db.execute = AsyncMock(side_effect=[ConnectionError(), result])
+    monkeypatch.setattr(database, "AsyncSessionLocal", factory)
+    clock = NS(monotonic=Mock(return_value=0))
+    monkeypatch.setattr(session_manager, "time", clock)
+
+    async def connect(session):
+        await session._ensure_auth()
+        session.socket_url, session.session_key = "url", "key"
+
+    monkeypatch.setattr(chat.ChzzkSessions, "create_session", connect)
+    monkeypatch.setattr(chat.ChzzkSessions, "subscribe_chat", AsyncMock(return_value=True))
+    monkeypatch.setattr(chat.ChzzkSessions, "subscribe_events", AsyncMock())
+
+    async def run():
+        await manager.restore_sessions(["channel"])
+        assert "channel" in manager.pending_retries
+        clock.monotonic.return_value = 75
+        await manager.retry_pending()
+        assert db.execute.await_count == 2
+        assert not manager.pending_retries
+        assert ("channel" in manager.active_sessions) == registered
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("cancel", [True, False])

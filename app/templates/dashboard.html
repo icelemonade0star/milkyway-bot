@@ -26,6 +26,9 @@
     </header>
 
     <main>
+        {% if restored %}
+        <p role="status"><strong>장기 미방송으로 중단된 봇을 다시 활성화했습니다.</strong> 채팅 연결을 다시 시도합니다.</p>
+        {% endif %}
         <section class="summary">
             <article class="panel">
                 <div class="panel-head">
@@ -41,6 +44,7 @@
                         <dt>디스코드 채널</dt>
                         <dd>{{ dashboard.notification.destination_channel_id if dashboard.notification and dashboard.notification.is_active else "-" }}</dd>
                     </dl>
+                    {% include "idle_policy.html" %}
                 </div>
             </article>
 

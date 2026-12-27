@@ -1,6 +1,7 @@
 services:
   nginx:
     image: nginx:latest
+    restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
@@ -60,6 +61,7 @@ services:
     # 호스트에 직접 설치돼 있던 PostgreSQL 18을 컨테이너로 이전(데이터 디렉토리 그대로 재사용,
     # 덤프/복원 없음). 자세한 배경/컷오버 절차는 docs/db-access.md 참고.
     image: postgres:18.7
+    restart: unless-stopped
     # 호스트 postgres 유저(uid=112, gid=113)와 동일하게 실행 — root로 안 뜨므로
     # entrypoint의 재귀 chown/재초기화가 스킵되어 호스트 파일 소유권을 건드리지 않음(안전한 롤백 보장).
     user: "112:113"
@@ -114,6 +116,7 @@ services:
 
   redis:
     image: redis:6
+    restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 50mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data

@@ -6,6 +6,7 @@ from app.features.chat.handling.helpers import (
     get_josa,
     has_platform_emoticon,
     parse_command_and_content,
+    strip_prefix,
 )
 
 logger = logging.getLogger("MessageHandling")
@@ -36,6 +37,8 @@ async def handle_register_greeting(session, chat_service, channel_id, args, redi
         await session.send_chat(f"인사말은 최대 {MAX_GREETINGS_PER_CHANNEL}개까지 등록할 수 있습니다.")
     elif status == "response_too_long":
         await session.send_chat(f"응답은 구분자(|)로 나눈 각 항목이 {MAX_CHAT_RESPONSE_CHARS}자 이하여야 합니다.")
+    elif status == "reserved":
+        await session.send_chat("이미 다른 인사말에 등록된 키워드가 포함되어 있습니다.")
     elif status == "updated":
         await redis_service.refresh_greetings_cache(channel_id, CHAT_PLATFORM)
         josa = get_josa(actual_keyword, "이/가")
@@ -53,23 +56,21 @@ async def handle_delete_greeting(session, chat_service, channel_id, args, redis_
         await session.send_chat("사용법: !인사삭제 [키워드]")
         return
 
-    keywords_str, _ = parse_command_and_content(args)
+    # 빈 별칭을 없애면 '안녕|' 대신 다른 인사말인 '안녕'이 삭제될 수 있다.
+    raw = strip_prefix(" ".join(args))
+    keywords_str = "|".join(part.strip() for part in raw.split("|"))
     if not keywords_str:
         await session.send_chat("삭제할 키워드를 입력해주세요.")
         return
 
-    target = await chat_service.get_greeting(channel_id, keywords_str, CHAT_PLATFORM)
-    if not target:
-        await session.send_chat("등록되지 않은 인사말입니다.")
+    actual_keyword = await chat_service.delete_greeting(channel_id, keywords_str, CHAT_PLATFORM)
+    if not actual_keyword:
+        await session.send_chat("인사말을 삭제하지 못했습니다. 등록된 키워드 전체를 확인해주세요.")
         return
 
-    actual_keyword = target.keyword
-    if await chat_service.delete_greeting(channel_id, actual_keyword, CHAT_PLATFORM):
-        await redis_service.refresh_greetings_cache(channel_id, CHAT_PLATFORM)
-        josa = get_josa(actual_keyword, "이/가")
-        await session.send_chat(f"인사말 '{actual_keyword}'{josa} 삭제되었습니다.")
-    else:
-        await session.send_chat("인사말 삭제에 실패했습니다.")
+    await redis_service.refresh_greetings_cache(channel_id, CHAT_PLATFORM)
+    josa = get_josa(actual_keyword, "이/가")
+    await session.send_chat(f"인사말 '{actual_keyword}'{josa} 삭제되었습니다.")
 
 
 async def handle_list_greetings(session, chat_service, channel_id):
