@@ -63,7 +63,7 @@ def test_dashboard_oauth_allows_operator_without_registering_bot(operator, monke
     monkeypatch.setattr(chzzk.AuthService, "save_default_platform_auth", create_bot)
     app = FastAPI()
     app.include_router(chzzk.chzzk_auth_router)
-    app.dependency_overrides[get_async_db] = lambda: None
+    app.dependency_overrides[get_async_db] = lambda: SimpleNamespace(commit=AsyncMock())
     client = TestClient(app, base_url=SITE, follow_redirects=False)
 
     def login(state):

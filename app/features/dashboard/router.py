@@ -46,8 +46,21 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 DASHBOARD_PLATFORM = PLATFORM_CHZZK
 
 
-def get_dashboard_session(dashboard_session: str = Cookie(None)):
-    return security.verify_dashboard_session_token(dashboard_session)
+INACTIVE_CHANNEL_DETAIL = "오랫동안 방송이 없어 봇 연결이 중단됐습니다. 대시보드에 다시 로그인하면 복구됩니다."
+
+
+async def get_dashboard_session(
+    request: Request,
+    dashboard_session: str = Cookie(None),
+    db: AsyncSession = Depends(get_async_db),
+):
+    session = security.verify_dashboard_session_token(dashboard_session)
+    if await AuthService(db).is_channel_inactive(DASHBOARD_PLATFORM, session["channel_id"]):
+        # 브라우저로 연 화면은 안내가 있는 로그인 화면으로 보내고, 화면 안의 요청에는 문구를 돌려준다.
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            raise HTTPException(303, INACTIVE_CHANNEL_DETAIL, headers={"Location": "/auth/dashboard"})
+        raise HTTPException(403, INACTIVE_CHANNEL_DETAIL)
+    return session
 
 
 @dashboard_router.get("/login")
@@ -84,6 +97,11 @@ async def dashboard(
         session = security.verify_dashboard_session_token(dashboard_session)
     except HTTPException:
         return templates.TemplateResponse(request=request, name="dashboard_login.html")
+
+    if await AuthService(db).is_channel_inactive(DASHBOARD_PLATFORM, session["channel_id"]):
+        return templates.TemplateResponse(
+            request=request, name="dashboard_login.html", context={"notice": INACTIVE_CHANNEL_DETAIL},
+        )
 
     dashboard_data = await DashboardService(db).get_dashboard_data(DASHBOARD_PLATFORM, session["channel_id"])
     if not dashboard_data:

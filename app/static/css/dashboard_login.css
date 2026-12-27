@@ -31,6 +31,13 @@ p {
     font-size: 14px;
 }
 
+.notice {
+    padding: 12px 14px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    color: var(--text);
+}
+
 a {
     display: inline-flex;
     justify-content: center;
