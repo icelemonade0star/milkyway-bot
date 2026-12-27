@@ -1,4 +1,3 @@
-import logging
 import json
 
 from sqlalchemy import func, select
@@ -8,8 +7,6 @@ from app.db import models
 from app.features.auth.service import AuthService
 from app.features.chat.service import ChatService
 from app.redis.redis_service import RedisConfigService
-
-logger = logging.getLogger("DashboardService")
 
 
 def parse_attendance_response(response: str | None) -> dict[str, str]:
@@ -139,17 +136,7 @@ class DashboardService:
         return False, status
 
     async def delete_greeting(self, platform: str, channel_id: str, keyword: str) -> bool:
-        target = await self.chat_service.get_greeting(channel_id, keyword.strip(), platform)
-        if not target:
-            return False
-
-        actual_keyword = target.keyword
-        try:
-            await self.db.delete(target)
-            await self.db.commit()
-        except Exception as e:
-            await self.db.rollback()
-            logger.warning("대시보드 인사말 삭제 실패: %s", e)
+        if not await self.chat_service.delete_greeting(channel_id, keyword, platform):
             return False
 
         await self.redis_service.refresh_greetings_cache(channel_id, platform)

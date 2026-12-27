@@ -11,6 +11,14 @@ from app.core import config
 from app.features.chat.handling import cmd_chat, handler
 from app.features.chat.handling.attendance import handle_custom_attendance
 from app.platforms.chzzk.chat import ChzzkSessions
+from app.redis.redis_service import RedisConfigService
+
+
+def test_greeting_matches_casefolded_alias_without_matching_inside_words():
+    service = RedisConfigService()
+    assert service._should_respond("STRASSE!", "Hi|Straße")
+    assert service._should_respond("hIHi", "Hi|Straße")
+    assert not service._should_respond("high", "Hi|Straße")
 
 
 @pytest.fixture

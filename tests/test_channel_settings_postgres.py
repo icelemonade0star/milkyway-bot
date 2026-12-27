@@ -56,12 +56,15 @@ def test_greeting_aliases_update_or_reject_overlap(postgres_url):  # noqa: F811
                 async with sessions() as db:
                     return await ChatService(db).add_greeting("channel", keyword, response, "chzzk")
 
-            assert await add(" 안녕 | Hi | 안녕 ", "처음") == ("created", "안녕|Hi")
+            assert await add(" 안녕 | Hi | 안녕 | hi ", "처음") == ("created", "안녕|Hi")
             assert await add("hi", "단일 별칭") == ("updated", "안녕|Hi")
             assert await add("Hi|안녕", "순서 변경") == ("updated", "안녕|Hi")
             assert await add("안녕|방가", "겹침") == ("reserved", None)
             assert await add("안녕|", "빈 별칭") == ("empty", None)
             assert await greetings(sessions) == {"안녕|Hi": "순서 변경"}
+            async with sessions() as db:
+                assert await ChatService(db).delete_greeting("channel", "HI", "chzzk") == "안녕|Hi"
+            assert await greetings(sessions) == {}
     asyncio.run(run())
 
 
@@ -78,7 +81,11 @@ def test_legacy_overlapping_greetings_can_still_be_edited(postgres_url):  # noqa
                 for keyword in ["안녕", "안녕|하이"]:
                     assert await service.save_greeting("chzzk", "channel", keyword, "수정") == (True, None)
                 assert await service.save_greeting("chzzk", "channel", "하이", "모호함") == (False, "reserved")
+                assert not await service.delete_greeting("chzzk", "channel", "하이")
             assert await greetings(sessions) == {"안녕": "수정", "안녕|하이": "수정", "하이|방가": "이전"}
+            async with sessions() as db:
+                assert await ChatService(db).delete_greeting("channel", "안녕|하이", "chzzk") == "안녕|하이"
+            assert await greetings(sessions) == {"안녕": "수정", "하이|방가": "이전"}
     asyncio.run(run())
 
 
