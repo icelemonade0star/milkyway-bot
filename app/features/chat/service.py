@@ -158,7 +158,7 @@ class ChatService:
             logger.error("DB 작업 실패: %s", e)
             return []
             
-    async def get_channel_commands(self, channel_id: str, platform: str):
+    async def get_channel_commands(self, channel_id: str, platform: str, *, include_inactive: bool = False):
         try:
             v2_channel = await self._get_v2_channel(channel_id, platform)
             if not v2_channel:
@@ -166,8 +166,9 @@ class ChatService:
 
             stmt = select(models.V2ChannelChatCommand).where(
                 models.V2ChannelChatCommand.channel_id == v2_channel.id,
-                models.V2ChannelChatCommand.is_active == True,
             )
+            if not include_inactive:
+                stmt = stmt.where(models.V2ChannelChatCommand.is_active == True)
             result = await self.db.execute(stmt)
             return result.scalars().all()
         except Exception as e:
@@ -409,25 +410,46 @@ class ChatService:
 
     async def add_greeting(self, channel_id: str, keyword: str, response: str, platform: str):
         try:
-            keyword = keyword.strip()
+            aliases = [part.strip() for part in keyword.split('|')]
             response = response.strip()
-            if not keyword or not response:
+            if any(not part for part in aliases) or not response:
                 return "empty", None
+            keyword = '|'.join(dict.fromkeys(aliases))
             if not self.is_response_within_chat_limit(response):
                 return "response_too_long", None
-
-            existing = await self.get_greeting(channel_id, keyword, platform)
-            if existing:
-                if await self.update_greeting(channel_id, keyword, response, platform):
-                    return "updated", existing.keyword
-                return None, None
 
             v2_channel = await self._get_v2_channel(channel_id, platform)
             if not v2_channel:
                 return None, None
 
+            # 채널별 등록을 직렬화하여 동시 요청의 별칭 중복도 막습니다.
+            await self.db.execute(select(models.V2Channel).where(
+                models.V2Channel.id == v2_channel.id,
+            ).with_for_update())
+
             model = models.V2ChannelGreeting
             channel_key = v2_channel.id
+
+            # 인사말은 대소문자를 구분하지 않고 반응하므로 별칭도 같은 기준으로 비교합니다.
+            alias_set = {part.casefold() for part in aliases}
+            rows = (await self.db.execute(select(model).where(model.channel_id == channel_key))).scalars().all()
+            overlapping = []
+            existing = None
+            for row in rows:
+                row_aliases = {part.strip().casefold() for part in row.keyword.split('|')}
+                if alias_set & row_aliases:
+                    overlapping.append(row)
+                # 과거에 겹치게 등록된 인사말도 자기 키워드로는 계속 수정할 수 있어야 합니다.
+                if row.keyword == keyword or (existing is None and alias_set == row_aliases):
+                    existing = row
+            if existing is None and len(alias_set) == 1 and len(overlapping) == 1:
+                existing = overlapping[0]
+            if existing:
+                existing.response = response
+                await self.db.commit()
+                return "updated", existing.keyword
+            if overlapping:
+                return "reserved", None
 
             count_stmt = select(func.count()).select_from(model).where(model.channel_id == channel_key)
             count = (await self.db.execute(count_stmt)).scalar_one()
@@ -443,28 +465,6 @@ class ChatService:
             logger.error("인사말 추가 실패: %s", e)
             return None, None
 
-
-    async def update_greeting(self, channel_id: str, keyword: str, response: str, platform: str):
-        try:
-            keyword = keyword.strip()
-            response = response.strip()
-            if not keyword or not response:
-                return False
-
-            if not self.is_response_within_chat_limit(response):
-                return False
-
-            target = await self.get_greeting(channel_id, keyword, platform)
-            if not target:
-                return False
-
-            target.response = response
-            await self.db.commit()
-            return True
-        except Exception as e:
-            await self.db.rollback()
-            logger.error("인사말 수정 실패: %s", e)
-            return False
 
     async def delete_greeting(self, channel_id: str, keyword: str, platform: str):
         try:

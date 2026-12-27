@@ -1,3 +1,5 @@
+import random
+
 ATTENDANCE_PLACEHOLDERS = ("[출석일]", "[연속출석일]")
 
 
@@ -22,3 +24,16 @@ def render_placeholders(
         )
 
     return rendered
+
+
+def render_response(
+    template: str,
+    user_name: str | None = None,
+    attendance: dict | None = None,
+) -> str:
+    """등록된 응답에서 구분자(|)로 나눈 항목 하나를 고른 뒤 치환한다.
+
+    치환보다 먼저 골라야 닉네임에 포함된 |가 구분자로 처리되지 않는다.
+    """
+    options = [part.strip() for part in template.split("|") if part.strip()]
+    return render_placeholders(random.choice(options) if options else template, user_name, attendance)

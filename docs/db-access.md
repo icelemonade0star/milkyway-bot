@@ -13,6 +13,16 @@
 - 18.x 내 패치 업데이트에는 일반적으로 덤프·복원이 필요 없다. [18.7 릴리스 노트](https://www.postgresql.org/docs/18/release-18-7.html)와 건너뛴 버전의 마이그레이션 안내를 확인하고 영향받는 인덱스에 한해 재색인 여부를 검토한다. 배포 과정에서 자동 재색인은 하지 않는다.
 - Compose는 DB가 컨테이너 내부 TCP 연결을 받을 수 있을 때 API를 시작한다. 배포 후 `docker compose ps`와 아래 접속 방법으로 `SHOW server_version;`을 확인하고 API 상태와 채팅 세션 복구도 점검한다. DB 시작이 실패하면 데이터 디렉토리를 초기화하지 말고 로그와 마운트를 확인한 뒤 승인된 복구 절차를 따른다.
 
+## 서버 재부팅 후 복구
+
+네 서비스 모두 `restart: unless-stopped`이므로 비정상 종료나 서버 재부팅 후 Docker가 다시 시작합니다. `docker compose stop`으로 직접 멈춘 컨테이너는 자동으로 시작하지 않습니다. `depends_on` 순서는 재부팅 시 적용되지 않으므로 `docker compose ps`와 `/health`, 채팅 세션 복구를 확인하세요.
+
+호스트에 남아 있는 PostgreSQL이 부팅 시 함께 시작되면 같은 데이터 디렉토리와 포트를 두고 `db` 컨테이너와 충돌합니다. 아래 결과가 `disabled` 또는 `masked`인지 먼저 확인하세요.
+
+```bash
+systemctl is-enabled postgresql@18-main postgresql
+```
+
 ## DB에 직접 접속하는 법
 
 ### 컨테이너 안에서 psql로 접속

@@ -75,7 +75,7 @@ class DashboardService:
         )).scalar_one_or_none()
 
         all_commands = sorted(
-            await self.chat_service.get_channel_commands(channel_id, platform),
+            await self.chat_service.get_channel_commands(channel_id, platform, include_inactive=True),
             key=lambda command: command.command,
         )
         commands = [command for command in all_commands if command.type != "attendance"]

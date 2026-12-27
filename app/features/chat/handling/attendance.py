@@ -8,7 +8,7 @@ from app.features.chat.handling.helpers import (
     get_attendance_response_template,
     get_josa,
 )
-from app.features.chat.handling.placeholders import render_placeholders
+from app.features.chat.handling.placeholders import render_response
 
 logger = logging.getLogger("MessageHandling")
 
@@ -77,7 +77,7 @@ async def handle_custom_attendance(session, chat_service, channel_id, custom_cmd
         if result_att:
             template = get_attendance_response_template(custom_cmd.response, result_att["status"])
             if template:
-                await session.send_chat(render_placeholders(template, user_name, result_att))
+                await session.send_chat(render_response(template, user_name, result_att))
             elif result_att["status"] == "not_streaming":
                 await session.send_chat(f"@{user_name}님 방송 중에만 출석할 수 있습니다.")
     finally:
