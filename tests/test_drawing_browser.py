@@ -812,6 +812,11 @@ def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(widt
         page.locator("#drawingSettingsDirty").wait_for(state="hidden")
         assert saved[0]["enabled"] is True and page.locator("#drawingSettingsDirty").is_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not errors
+        page.route("**/auth/dashboard/drawing/queue*", lambda route: route.fulfill(
+            status=403, json={"error": "다시 로그인해주세요."}))
+        page.reload()
+        page.wait_for_function("document.getElementById('drawingQueueNavSummary').textContent.includes('다시 로그인')",
+                               timeout=5000)
 
 
 def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear(browser):
