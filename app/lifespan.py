@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import config
 from app.core.database import create_db_engine
+from app.core.readiness import load_active_channels
 from app.features.operator.cards import initialize_deck
 import app.core.database as db_module
 from app.core.log_archive import run_channel_log_archive
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
     app.state.SessionLocal = session_factory
     app.state.db_pool = engine.pool
 
+    channel_ids = await load_active_channels(session_factory)
     if config.OPERATOR_CHANNEL_IDS:
         try:
             await initialize_deck(engine)
@@ -43,9 +45,7 @@ async def lifespan(app: FastAPI):
             # 선택 기능의 스키마 오류로 기존 채팅 봇까지 중단하지 않는다.
             print(f"타로카드 초기화 실패 ({type(exc).__name__})")
 
-    # 세션 매니저 초기화 및 DB에서 세션 복구 시도
-    async with session_factory() as db_session:
-        await session_manager.restore_all_sessions_from_db(db_session)
+    await session_manager.restore_sessions(channel_ids)
     
     # Live state polling 백그라운드 실행
     live_state_poller = LiveStatePoller(session_factory)

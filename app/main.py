@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api_docs import OPENAPI_TAGS, docs_router
 from app.core.config import STATIC_DIR
 from app.core.logger import setup_global_logging
+from app.core.readiness import router as readiness_router
 from app.core.security_events import observe_http
 from app.lifespan import lifespan
 from app.exception_handlers import register_exception_handlers
@@ -31,6 +32,7 @@ app = FastAPI(
 register_exception_handlers(app)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(docs_router)
+app.include_router(readiness_router)
 app.include_router(auth_router.auth_router)
 app.include_router(chat_router.chat_router)
 app.include_router(overlay_router)
@@ -57,8 +59,3 @@ async def add_noindex_header_for_auth_routes(request: Request, call_next):
 @app.get("/", tags=["status"], summary="서비스 정보 조회")
 async def root():
     return {"status": "ok", "service": "milkyway-bot"}
-
-
-@app.get("/health", tags=["status"], summary="API 서버 상태 확인")
-async def health_check():
-    return {"status": "healthy", "service": "milkywaybot"}

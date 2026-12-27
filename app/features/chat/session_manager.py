@@ -21,14 +21,7 @@ class SessionManager:
         self.active_sessions[channel_id] = session
 
 
-    async def restore_all_sessions_from_db(self, db_session):
-        """
-        서버 시작 시 DB에서 활성 채널을 불러와 연결을 복구합니다.
-        """
-        from app.features.auth.service import AuthService 
-        auth_service = AuthService(db_session)
-        channels = await auth_service.get_auth_list(SESSION_PLATFORM, active_only=True)
-
+    async def restore_sessions(self, channel_ids: list[str]):
         # 동시에 너무 많은 세션을 복구하면 API Rate Limit(429)이 발생할 수 있으므로 Semaphore 제한 추가
         semaphore = asyncio.Semaphore(10) # 한 번에 최대 10개씩 연결
         
@@ -36,9 +29,7 @@ class SessionManager:
             async with semaphore:
                 return await self.get_or_create_session(channel_id)
 
-        tasks = []
-        for ch in channels:
-            tasks.append(_bounded_restore(ch.channel_id))
+        tasks = [_bounded_restore(channel_id) for channel_id in channel_ids]
         
         # 병렬로 모든 세션 복구 시작
         if tasks:

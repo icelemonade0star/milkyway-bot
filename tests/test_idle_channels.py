@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core import config
+from app.core.readiness import load_active_channels
 from app.db import models
 from app.features.auth.service import AuthService
 from app.features.chat.session_manager import SessionManager
@@ -81,7 +82,7 @@ async def exercise_idle_policy(sessions, manager: SessionManager):
     assert "idle" not in manager.pending_retries and not manager.active_sessions
     async with sessions() as db:
         auth = AuthService(db)
-        assert {r.channel_id for r in await auth.get_auth_list("chzzk", active_only=True)} == names - {"idle"}
+        assert set(await load_active_channels(sessions)) == names - {"idle"}
         assert await ChatOverlayService(db).get_channel("chzzk", "idle") is None
         assert await auth.get_auth_token_by_id("chzzk", "idle") is None
         assert any(r.access_token == "fixture" for r in await auth.get_auth_list("chzzk"))

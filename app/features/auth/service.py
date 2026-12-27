@@ -148,7 +148,7 @@ class AuthService:
             updated_at=channel.updated_at,
         )
 
-    async def get_auth_list(self, platform: str, channel_name: str | None = None, *, active_only: bool = False):
+    async def get_auth_list(self, platform: str, channel_name: str | None = None):
         stmt = (
             select(models.V2Channel, models.V2PlatformCredential)
             .outerjoin(
@@ -159,8 +159,6 @@ class AuthService:
             .where(models.V2Channel.platform == platform)
         )
         
-        if active_only:
-            stmt = stmt.where(models.V2Channel.is_active.is_(True))
         if channel_name:
             stmt = stmt.where(models.V2Channel.channel_name.like(f"%{channel_name}%"))
         
