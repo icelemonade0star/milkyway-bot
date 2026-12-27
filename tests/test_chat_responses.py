@@ -8,7 +8,7 @@ import pytest
 os.environ.setdefault("CLIENT_SECRET", "test-client-secret")
 
 from app.core import config
-from app.features.chat.handling import cmd_chat, handler
+from app.features.chat.handling import cmd_chat, cmd_greeting, handler
 from app.features.chat.handling.attendance import handle_custom_attendance
 from app.platforms.chzzk.chat import ChzzkSessions
 from app.redis.redis_service import RedisConfigService
@@ -28,6 +28,14 @@ def chat(monkeypatch):
     request = AsyncMock(return_value=NS(status_code=200))
     monkeypatch.setattr(session, "_user_request", request)
     return session, lambda: [call.kwargs["json"]["message"] for call in request.await_args_list]
+
+
+@pytest.mark.parametrize("value", ["|안녕", "안녕|", "하이||방가", "|", "안녕 | Hi"])
+def test_greeting_delete_preserves_empty_aliases(chat, value):
+    session, _ = chat
+    service = NS(delete_greeting=AsyncMock(return_value=None))
+    asyncio.run(cmd_greeting.handle_delete_greeting(session, service, "channel", value.split(), AsyncMock()))
+    service.delete_greeting.assert_awaited_once_with("channel", value.replace(" ", ""), "chzzk")
 
 
 def test_notice_containing_separator_is_sent_whole(chat):

@@ -530,6 +530,39 @@ def test_manager_keeps_chat_when_optional_permissions_are_missing(monkeypatch, c
         session.socket_client.disconnect.assert_awaited_once()
 
 
+@pytest.mark.parametrize("registered", [True, False])
+def test_startup_retries_credential_query_until_db_answers(monkeypatch, registered):
+    manager = session_manager.SessionManager()
+    factory = MagicMock()
+    db = factory.return_value.__aenter__.return_value
+    channel = NS(platform_channel_id="channel", channel_name="test", created_at=None, updated_at=None)
+    credential = NS(access_token="fixture", refresh_token=None, expires_at=None)
+    result = NS(one_or_none=lambda: (channel, credential) if registered else None)
+    db.execute = AsyncMock(side_effect=[ConnectionError(), result])
+    monkeypatch.setattr(database, "AsyncSessionLocal", factory)
+    clock = NS(monotonic=Mock(return_value=0))
+    monkeypatch.setattr(session_manager, "time", clock)
+
+    async def connect(session):
+        await session._ensure_auth()
+        session.socket_url, session.session_key = "url", "key"
+
+    monkeypatch.setattr(chat.ChzzkSessions, "create_session", connect)
+    monkeypatch.setattr(chat.ChzzkSessions, "subscribe_chat", AsyncMock(return_value=True))
+    monkeypatch.setattr(chat.ChzzkSessions, "subscribe_events", AsyncMock())
+
+    async def run():
+        await manager.restore_sessions(["channel"])
+        assert "channel" in manager.pending_retries
+        clock.monotonic.return_value = 75
+        await manager.retry_pending()
+        assert db.execute.await_count == 2
+        assert not manager.pending_retries
+        assert ("channel" in manager.active_sessions) == registered
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("cancel", [True, False])
 def test_failed_start_backoff_and_manual_close(monkeypatch, cancel):
     async def run():

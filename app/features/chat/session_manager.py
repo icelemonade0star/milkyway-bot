@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 import random
+from app.features.auth.service import AuthLookupError, AuthService
 from app.platforms.chzzk.chat import ChzzkSessions
 from app.features.chat.clients.chat_client import ChzzkChatClient
 from app.platforms.constants import PLATFORM_CHZZK
@@ -88,11 +89,14 @@ class SessionManager:
 
                 if not await new_session.subscribe_chat():
                     raise Exception("채팅 구독에 실패했습니다.")
-            except (Exception, asyncio.CancelledError):
-                if not existing_session and new_session.access_token:
+            except (Exception, asyncio.CancelledError) as exc:
+                if not existing_session and (new_session.access_token or isinstance(exc, AuthLookupError)):
                     _, previous = self.pending_retries.get(channel_id, (0, 30))
                     delay = min(previous * 2, 3600)
                     self.pending_retries[channel_id] = (time.monotonic() + random.uniform(delay * 0.8, delay), delay)
+                elif not existing_session:
+                    # 재조회가 성공했지만 채널이 비활성이거나 토큰이 없는 경우
+                    self.pending_retries.pop(channel_id, None)
                 # 생성 도중 실패한 새 세션의 소켓이 열려있으면 정리(연결 누수 방지)
                 # 정리 자체가 실패해도 원래 예외가 가려지지 않도록 별도로 삼킨다
                 if new_session.socket_client:
@@ -132,8 +136,6 @@ class SessionManager:
             await session.socket_client.disconnect()
 
     async def remove_if_inactive(self, channel_id: str, session_factory):
-        from app.features.auth.service import AuthService
-
         async with self._locks.setdefault(channel_id, asyncio.Lock()):
             # 비활성화 직후 재로그인으로 생성된 새 연결은 유지한다.
             async with session_factory() as db:
