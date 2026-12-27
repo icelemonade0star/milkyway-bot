@@ -26,12 +26,14 @@ class LiveStatusUnavailableError(Exception):
 def resolve_greeting(rows, keyword: str) -> tuple[models.V2ChannelGreeting | None, bool]:
     """대상과 충돌 여부를 반환한다. 기존 중복 데이터는 원래 키로 지정할 수 있다."""
     aliases = {part.strip().casefold() for part in keyword.split("|")}
+    # 빈 별칭이 섞인 기존 데이터도 지울 수 있도록 등록된 키와의 일치를 먼저 확인한다.
+    exact = next((row for row in rows if row.keyword == keyword), None)
+    if exact:
+        return exact, False
     if "" in aliases:
         return None, True
     matches = []
     for row in rows:
-        if row.keyword == keyword:
-            return row, False
         registered = {part.strip().casefold() for part in row.keyword.split("|")}
         if aliases & registered:
             matches.append((row, registered))
