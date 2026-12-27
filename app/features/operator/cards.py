@@ -4,15 +4,15 @@ from uuid import uuid4
 import logging
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import Boolean, Column, Integer, String, Table, select, update
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from sqlalchemy import Boolean, Column, Integer, String, Table, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.core import config
 from app.db.models import Base
-from app.features.operator.deck import ASSETS
+from app.features.operator.deck import ASSETS, DECK
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,27 @@ async def change_card(db: AsyncSession, key: str, version: int, **values) -> dic
     return dict(row)
 
 
-async def replace_image(db: AsyncSession, key: str, version: int, webp: bytes, activate: bool = False) -> dict:
+class ActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    versions: dict[str, StrictInt] = Field(min_length=1, max_length=len(DECK))
+
+
+async def activate_fronts(db: AsyncSession, versions: dict[str, int]) -> list[dict]:
+    if any(key not in DECK or not 1 <= version <= 2147483647 for key, version in versions.items()):
+        raise HTTPException(422, "앞면 카드와 버전을 확인하세요.")
+    statement = update(cards).where(
+        tuple_(cards.c.id, cards.c.version).in_(list(versions.items())),
+        cards.c.image.is_not(None), cards.c.active.is_(False),
+    ).values(active=True, version=cards.c.version + 1).returning(cards)
+    rows = (await db.execute(statement)).mappings().all()
+    if len(rows) != len(versions):
+        await db.rollback()
+        raise HTTPException(409, "카드 상태가 변경됐어요. 새로고침 후 다시 확인하세요.")
+    await db.commit()
+    return [dict(row) for row in rows]
+
+
+async def replace_image(db: AsyncSession, key: str, version: int, webp: bytes) -> dict:
     # 매번 새 경로에 완전히 기록하고 DB를 바꾼 뒤에만 이전 파일을 정리한다.
     old = (await db.execute(select(cards.c.image).where(
         cards.c.id == key, cards.c.version == version,
@@ -75,7 +95,7 @@ async def replace_image(db: AsyncSession, key: str, version: int, webp: bytes, a
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         await run_in_threadpool(path.write_bytes, webp)
-        changes = {"active": True} if activate else {}
+        changes = {"active": True} if key in DECK and old.image is None else {}
         row = await change_card(db, key, version, image=image, **changes)
     except (OSError, HTTPException):
         path.unlink(missing_ok=True)

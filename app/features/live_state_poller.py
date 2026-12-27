@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 
 import app.core.config as config
 from app.db import models
+from app.platforms.constants import PLATFORM_CHZZK
 from app.platforms.registry import get_live_provider
 from app.redis.redis_service import RedisChannelKey, RedisConfigService, redis_client
 
@@ -24,6 +25,7 @@ class LiveStatePoller:
         self.session_factory = session_factory
         self.interval_seconds = max(10, interval_seconds)
         self.concurrency = max(1, concurrency)
+        self._next_idle_check = datetime.min.replace(tzinfo=timezone.utc)
         self._stopped = asyncio.Event()
 
     async def run(self):
@@ -57,6 +59,7 @@ class LiveStatePoller:
         if not channels:
             return 0
 
+        started = datetime.now(timezone.utc)
         sem = asyncio.Semaphore(self.concurrency)
 
         async def bounded(channel):
@@ -70,7 +73,42 @@ class LiveStatePoller:
                 logger.warning("라이브 상태 폴링 태스크 실패: %s", result)
             elif result:
                 refreshed_count += 1
+        if started >= self._next_idle_check:
+            await self._deactivate_idle_channels(started)
+            self._next_idle_check = started + timedelta(hours=1)
         return refreshed_count
+
+    async def _deactivate_idle_channels(self, started: datetime):
+        from app.features.chat.session_manager import session_manager
+
+        cutoff = started - timedelta(days=30)
+        channel = models.V2Channel
+        stream = models.V2StreamSession
+        state = models.V2ChannelLiveState
+        # 이번 점검에서 방송 종료가 확인된 채널만 대상으로 한다.
+        closed = select(state.channel_id).where(
+            state.status == "CLOSE", state.last_checked_at >= started,
+        )
+        recent = select(stream.id).where(
+            stream.channel_id == channel.id,
+            or_(stream.closed_at.is_(None), stream.closed_at > cutoff, stream.opened_at > cutoff),
+        ).exists()
+        statement = update(channel).where(
+            channel.platform == PLATFORM_CHZZK, channel.is_active.is_(True),
+            channel.platform_channel_id.not_in(config.OPERATOR_CHANNEL_IDS),
+            channel.created_at <= cutoff, channel.updated_at <= cutoff,
+            channel.id.in_(closed), ~recent,
+        ).values(is_active=False).returning(channel.platform_channel_id)
+        async with self.session_factory() as db:
+            ids = (await db.execute(statement)).scalars().all()
+            await db.commit()
+        for channel_id in ids:
+            try:
+                await session_manager.remove_if_inactive(channel_id, self.session_factory)
+            except Exception as exc:
+                logger.warning("비활성 채널 연결 종료 실패: %s", type(exc).__name__)
+        if ids:
+            logger.info("장기 미방송 채널 %d개 비활성화", len(ids))
 
     async def poll_channel_by_platform_id(self, platform: str, platform_channel_id: str) -> bool:
         async with self.session_factory() as db:

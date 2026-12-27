@@ -28,6 +28,7 @@
         <h1>타로카드 관리</h1>
         <p>뒷면에서 공개를 켜면 이미지가 등록된 활성 카드가 누구에게나 보여요.</p>
       </div>
+      <button id="activateAll" disabled>앞면 일괄 활성화</button>
       <button id="choose" class="primary">＋ 이미지 일괄 등록</button>
       <input type="file" id="batch" accept="image/png,image/webp,image/jpeg" multiple hidden>
     </section>
@@ -68,6 +69,7 @@
         <div class="fields">
           <label>한글 이름<input name="name" maxlength="64" required></label>
           <label>영문 이름<input name="english" maxlength="100" required></label>
+          <p id="firstUpload" hidden>처음 등록한 앞면은 자동 활성화돼요. 공개 중인 덱에는 즉시 표시됩니다.</p>
           <label><input id="active" type="checkbox"> <span id="activeLabel"></span></label>
         </div>
       </div>
@@ -79,8 +81,8 @@
     <div class="bar"><h2 id="batchTitle">이미지 일괄 등록</h2><button data-close aria-label="닫기">✕</button></div>
     <p>파일명으로 카드를 연결해요. 예시 <code>major-00.png</code>, <code>cups-12.png</code>, <code>back.png</code></p>
     <p>PNG · JPEG · WebP / 2:3 비율 / 최대 5 MiB, 400만 화소</p>
-    <label><input type="checkbox" id="activateBatch"> 등록에 성공한 앞면을 활성화</label>
-    <p>뒷면 공개는 상단의 공통 뒷면에서 설정하세요. 이미 공개한 카드를 교체하면 바로 반영됩니다.</p>
+    <p>새 앞면은 자동 활성화되고 교체하는 카드는 기존 상태를 유지해요. 공개 중인 덱에는 즉시 반영되니 미리보기를 확인하세요.</p>
+    <p>덱 공개 여부는 상단의 공통 뒷면에서 따로 설정하세요.</p>
     <p id="progress" role="status"></p>
     <ul id="queue"></ul>
     <footer><button data-close>닫기</button><button class="primary" id="send">등록 시작</button></footer>

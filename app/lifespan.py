@@ -15,9 +15,6 @@ from app.features.chat.session_watchdog import SessionWatchdog
 from app.features.discord_bot.main import bot, discord_token, start_discord_bot
 from app.features.live_state_poller import LiveStatePoller
 from app.features.drawing_donation.cleanup import DrawingDonationCleanup
-from app.platforms.constants import PLATFORM_CHZZK
-
-STARTUP_CLEANUP_PLATFORM = PLATFORM_CHZZK
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,17 +42,6 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             # 선택 기능의 스키마 오류로 기존 채팅 봇까지 중단하지 않는다.
             print(f"타로카드 초기화 실패 ({type(exc).__name__})")
-
-    # 비활성 채널 정리 (30일 이상 방송 없는 채널 인증 삭제) → 세션 복구 전에 실행
-    # 실패해도 서비스는 정상 기동
-    try:
-        async with session_factory() as db_session:
-            from app.features.auth.service import AuthService
-            removed = await AuthService(db_session).cleanup_inactive_channels(STARTUP_CLEANUP_PLATFORM, days=30)
-            if removed:
-                print(f"🗑️ 비활성 채널 {len(removed)}개 정리 완료: {removed}")
-    except Exception as e:
-        print(f"⚠️ 비활성 채널 정리 중 오류 (서비스는 계속 기동): {e}")
 
     # 세션 매니저 초기화 및 DB에서 세션 복구 시도
     async with session_factory() as db_session:

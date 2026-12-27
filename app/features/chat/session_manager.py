@@ -23,11 +23,11 @@ class SessionManager:
 
     async def restore_all_sessions_from_db(self, db_session):
         """
-        서버 시작 시 DB에서 인증 정보를 가진 모든 채널을 불러와 연결을 복구합니다.
+        서버 시작 시 DB에서 활성 채널을 불러와 연결을 복구합니다.
         """
         from app.features.auth.service import AuthService 
         auth_service = AuthService(db_session)
-        channels = await auth_service.get_auth_list(SESSION_PLATFORM)
+        channels = await auth_service.get_auth_list(SESSION_PLATFORM, active_only=True)
 
         # 동시에 너무 많은 세션을 복구하면 API Rate Limit(429)이 발생할 수 있으므로 Semaphore 제한 추가
         semaphore = asyncio.Semaphore(10) # 한 번에 최대 10개씩 연결
@@ -139,6 +139,17 @@ class SessionManager:
         session = self.active_sessions.pop(channel_id, None)
         if session and session.socket_client:
             await session.socket_client.disconnect()
+
+    async def remove_if_inactive(self, channel_id: str, session_factory):
+        from app.features.auth.service import AuthService
+
+        async with self._locks.setdefault(channel_id, asyncio.Lock()):
+            # 비활성화 직후 재로그인으로 생성된 새 연결은 유지한다.
+            async with session_factory() as db:
+                channel = await AuthService(db).get_v2_channel_by_platform_id(SESSION_PLATFORM, channel_id)
+                if channel and channel.is_active:
+                    return
+            await self._disconnect_session(channel_id)
 
     async def remove_session(self, channel_id: str):
         """외부 호출용 세션 종료. 락 획득 후 세션을 제거."""

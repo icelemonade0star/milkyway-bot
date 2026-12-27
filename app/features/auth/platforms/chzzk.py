@@ -66,9 +66,13 @@ async def callback_auth(
 
     auth_service = AuthService(db)
     if state_payload:
-        registered_channel = await auth_service.get_auth_token_by_id(AUTH_PLATFORM, channel_id)
+        registered_channel = await auth_service.get_v2_channel_by_platform_id(AUTH_PLATFORM, channel_id, lock=True)
         if not registered_channel and channel_id not in config.OPERATOR_CHANNEL_IDS:
             raise HTTPException(status_code=403, detail="등록된 채널만 대시보드에 접근할 수 있습니다.")
+
+        if registered_channel and not registered_channel.is_active:
+            await auth_service.save_default_platform_auth(platform_auth)
+            background_tasks.add_task(session_manager.get_or_create_session, channel_id, force_recreate=True)
 
         session_token = security.create_dashboard_session_token(
             channel_id, platform_auth.channel_name, operator_only=not registered_channel,
