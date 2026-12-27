@@ -12,7 +12,7 @@ from app.features.chat.handling.helpers import (
     has_platform_emoticon,
     parse_command_and_content,
 )
-from app.features.chat.handling.placeholders import render_placeholders
+from app.features.chat.handling.placeholders import render_response
 
 logger = logging.getLogger("MessageHandling")
 
@@ -119,4 +119,4 @@ async def handle_notice(session, args):
 
 
 async def handle_text_response(session, cmd, user_name):
-    await session.send_chat(render_placeholders(cmd.response, user_name))
+    await session.send_chat(render_response(cmd.response, user_name))

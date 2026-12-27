@@ -21,6 +21,8 @@ def save_error_detail(resource: str, reason: str | None) -> str:
         return "출석 명령어는 채널마다 1개만 등록할 수 있습니다."
     if reason == "limit_exceeded" and resource == "greetings":
         return f"인사말은 최대 {MAX_GREETINGS_PER_CHANNEL}개까지 등록할 수 있습니다."
+    if reason == "reserved" and resource == "greetings":
+        return "이미 다른 인사말에 등록된 키워드가 포함되어 있습니다."
     if reason == "reserved":
         return "이미 존재하는 기본 명령어이거나 등록할 수 없는 명령어입니다."
     if reason == "invalid_type":
