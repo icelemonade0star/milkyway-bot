@@ -37,7 +37,38 @@ function picture(card, url) {
     return back;
 }
 
+const inactiveFronts = () => deck.filter(card => card.image && !card.active);
+const activateAll = el("activateAll");
+activateAll.onclick = async () => {
+    const targets = inactiveFronts();
+    if (!targets.length || !window.confirm(
+        "검색·분류와 관계없이 덱 전체에서 이미지가 있는 비활성 앞면 " + targets.length +
+        "장을 활성화할까요? 공개 중인 덱에는 즉시 표시됩니다."
+    )) return;
+    const main = document.querySelector("main");
+    main.inert = true;
+    try {
+        const versions = Object.fromEntries(targets.map(card => [card.id, card.version]));
+        const response = await fetch("/operator/tarot/activate", {
+            method: "POST",
+            headers: {"X-Operator-Request": "1", "Content-Type": "application/json"},
+            body: JSON.stringify({versions}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "활성화하지 못했어요.");
+        for (const row of result) Object.assign(deck.find(card => card.id === row.id), row);
+        render();
+    } catch (error) {
+        window.alert(error.message);
+    } finally {
+        main.inert = false;
+    }
+};
+
 function render() {
+    const pending = inactiveFronts().length;
+    activateAll.disabled = !pending;
+    activateAll.textContent = "앞면 일괄 활성화 (" + pending + "장)";
     const query = el("query").value.trim().toLowerCase();
     const status = el("missing").value;
     const gallery = el("gallery");
@@ -94,8 +125,8 @@ for (const dialog of [editor, importer]) {
     };
 }
 
-async function save(card, file, fields, activate = false) {
-    const url = file ? imageURL(card) + (activate ? "&activate=true" : "") : "/operator/tarot/" + card.id;
+async function save(card, file, fields) {
+    const url = file ? imageURL(card) : "/operator/tarot/" + card.id;
     const response = await fetch(url, {
         method: file ? "PUT" : "PATCH",
         headers: {"X-Operator-Request": "1", "Content-Type": file ? file.type : "application/json"},
@@ -120,6 +151,9 @@ function edit(card) {
         input.closest("label").hidden = card === back;
     }
     el("activeLabel").textContent = card === back ? "타로 뽑기 화면 공개 (로그인 없이 이용)" : "카드 활성화";
+    const first = card !== back && !card.image;
+    el("firstUpload").hidden = !first;
+    el("active").closest("label").hidden = first;
     el("active").checked = card.active;
     editor.showModal();
 }
@@ -148,6 +182,7 @@ form.onsubmit = async event => {
         return;
     }
     const file = el("single").files[0];
+    if (file && selected !== back && !selected.image) fields.active = true;
     if (fields.active && !file && !selected.image) {
         el("editError").textContent = "이미지를 먼저 선택하세요.";
         return;
@@ -174,7 +209,6 @@ el("choose").onclick = () => el("batch").click();
 el("batch").onchange = () => {
     const files = Array.from(el("batch").files);
     if (!files.length) return;
-    el("activateBatch").checked = false;
     importer.showModal();
     el("send").disabled = true;
     el("send").textContent = "등록 시작";
@@ -210,7 +244,7 @@ el("send").onclick = async () => {
         el("progress").textContent = (i + 1) + " / " + batch.length + " 처리 중";
         row.message.textContent = "등록 중";
         try {
-            await save(row.card, row.file, null, row.card !== back && el("activateBatch").checked);
+            await save(row.card, row.file);
             row.message.textContent = "완료";
             row.message.className = "ok";
         } catch (error) {
