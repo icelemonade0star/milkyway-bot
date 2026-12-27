@@ -13,6 +13,7 @@ from app.core import config
 from app.db import models
 from app.features.auth.service import AuthService
 from app.features.chat.session_manager import SessionManager
+from app.features.chat_overlay.service import ChatOverlayService
 from app.features.live_state_poller import LiveStatePoller
 
 
@@ -81,6 +82,7 @@ async def exercise_idle_policy(sessions, manager: SessionManager):
     async with sessions() as db:
         auth = AuthService(db)
         assert {r.channel_id for r in await auth.get_auth_list("chzzk", active_only=True)} == names - {"idle"}
+        assert await ChatOverlayService(db).get_channel("chzzk", "idle") is None
         assert await auth.get_auth_token_by_id("chzzk", "idle") is None
         assert any(r.access_token == "fixture" for r in await auth.get_auth_list("chzzk"))
         restored = await auth.save_platform_auth(platform="chzzk", platform_channel_id="idle",
@@ -88,6 +90,7 @@ async def exercise_idle_policy(sessions, manager: SessionManager):
                                                  expires_at=None)
         setting = await db.get(models.V2ChannelConfig, restored.id)
         assert setting and setting.command_prefix == "?"
+        assert await ChatOverlayService(db).get_channel("chzzk", "idle") is not None
         await db.commit()
     manager.add_session("idle", SimpleNamespace(socket_client=None))
     await poller._deactivate_idle_channels(now)

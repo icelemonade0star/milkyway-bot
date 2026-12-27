@@ -228,6 +228,14 @@ def test_operator_browser_batch_retry_and_edit(client, browser):
         page.locator("#activateAll").click()
         expect(page.locator("#activeCount")).to_have_text("2 / 78")
         expect(page.locator("#activateAll")).to_be_disabled()
+        page.locator(".card").first.click()
+        expect(page.locator("#active")).not_to_be_visible()
+        page.locator("#single").set_input_files({"name": "card.png", "mimeType": "image/png", "buffer": png()})
+        expect(page.locator("#activeCount")).to_have_text("2 / 78")
+        page.get_by_role("button", name="저장").click()
+        expect(page.locator("#activeCount")).to_have_text("3 / 78")
+        page.reload()
+        expect(page.locator("#activeCount")).to_have_text("3 / 78")
 
 
 def publish(client, keys):
@@ -244,6 +252,9 @@ def publish(client, keys):
 def test_public_table_only_serves_published_versions(client):
     publish(client, ["major-00"])
     assert client.put(IMAGE_URL + "?version=1", headers=HEADERS, content=png()).status_code == 200
+    assert [row["id"] for row in client.get("/tarot").context["deck"]] == ["major-00", "cups-12"]
+    inactive = {"name": "컵 나이트", "english": "Knight", "version": 2, "active": False}
+    assert client.patch("/operator/tarot/cups-12", headers=HEADERS, json=inactive).status_code == 200
     art = "/tarot/art/major-00/2"
     headers = {"X-Tarot-Table": "1"}
     session = client.cookies.get("dashboard_session")
@@ -254,6 +265,7 @@ def test_public_table_only_serves_published_versions(client):
     assert client.get(art).status_code == 404
     assert client.get(art, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code == 404
     assert client.get("/tarot/art/cups-12/2", headers=headers).status_code == 404
+    assert client.get("/tarot/art/cups-12/3", headers=headers).status_code == 404
     assert client.get("/tarot/art/major-00/1", headers=headers).status_code == 404
     response = client.get(art, headers=headers)
     assert response.headers["content-type"] == "image/webp"
