@@ -4,11 +4,8 @@ from app.core.logger import get_channel_logger
 async def on_donation(channel_id: str, payload: dict):
     """후원 이벤트 진입점. 후속 기능에서 원본 필드를 그대로 사용할 수 있다."""
     logger = get_channel_logger(channel_id)
-    logger.info(
-        "후원 수신: donationType=%s, donatorChannelId=%s, 닉네임=%s, 금액=%s원, 메시지=%s",
-        payload.get("donationType"), payload.get("donatorChannelId"),
-        payload.get("donatorNickname"), payload.get("payAmount"), payload.get("donationText"),
-    )
+    # 후원자를 알아볼 수 있는 닉네임, 채널 ID, 금액, 메시지는 남기지 않는다.
+    logger.info("후원 수신: donationType=%s", payload.get("donationType"))
     await _enqueue_drawing_donation(channel_id, payload, logger)
 
 
@@ -28,14 +25,12 @@ async def _enqueue_drawing_donation(channel_id: str, payload: dict, logger):
             if queue:
                 logger.info("그림 도네이션 대기열 추가: id=%s", queue.id)
     except Exception as exc:
-        logger.error("그림 도네이션 처리 실패: %s", exc)
+        # DB 오류 문구에는 저장하려던 닉네임과 금액이 포함될 수 있다.
+        logger.error("그림 도네이션 처리 실패: %s", type(exc).__name__)
 
 
 async def on_subscription(channel_id: str, payload: dict):
     """구독 이벤트 진입점. 구독 상품과 기간은 API 원본 값을 유지한다."""
     logger = get_channel_logger(channel_id)
-    logger.info(
-        "구독 수신: subscriberChannelId=%s, 닉네임=%s, tierNo=%s, tierName=%s, month=%s",
-        payload.get("subscriberChannelId"), payload.get("subscriberNickname"),
-        payload.get("tierNo"), payload.get("tierName"), payload.get("month"),
-    )
+    # 구독자를 알아볼 수 있는 닉네임, 채널 ID, 구독 개월 수는 남기지 않는다.
+    logger.info("구독 수신: tierNo=%s", payload.get("tierNo"))
