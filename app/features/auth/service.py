@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 import logging
 
+from asyncpg import PostgresError
 from fastapi import Depends
+from sqlalchemy.exc import SQLAlchemyError
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -12,6 +14,10 @@ from app.db import models
 from app.core.database import get_async_db
 
 logger = logging.getLogger("AuthService")
+
+
+class AuthLookupError(RuntimeError):
+    """인증 정보가 없는 경우와 DB 조회 실패를 구분한다."""
 
 
 def _invalidate_redis_channel_key(platform: str, platform_channel_id: str):
@@ -211,9 +217,9 @@ class AuthService:
                 created_at=channel.created_at,
                 updated_at=channel.updated_at,
             )
-        except Exception as e:
-            logger.error("인증 토큰 조회 실패: %s", e)
-            return None
+        except (OSError, SQLAlchemyError, PostgresError) as exc:
+            logger.error("인증 토큰 조회 실패: %s", type(exc).__name__)
+            raise AuthLookupError("인증 정보를 조회할 수 없습니다.") from None
         
     async def update_auth_token(self, platform: str, channel_id: str, data: dict):
         
