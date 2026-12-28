@@ -3,16 +3,7 @@
 **Milkyway Bot**은 치지직(Chzzk) 스트리밍 플랫폼을 위한 고성능 비동기 챗봇입니다.  
 FastAPI와 SQLAlchemy(Async)를 기반으로 구축되었으며, 확장 가능한 구조를 통해 다양한 플랫폼 지원을 목표로 하고 있습니다.
 
-## 📝 업데이트 내역 (Update Log)
-
-- **2026.02.23**: v1.0.0 오픈
-- **2026.02.24**: v1.1.0 인사말 및 기본 출석 기능 추가
-- **2026.03.11**: v1.2.0 디스코드 봇 추가 (치지직 방송 알림 연동)
-- **2026.03.31**: v1.3.0 출석 시스템 고도화 (방송 세션 기반, 연속/누적 출석)
-- **2026.04.26**: v1.4.0 인사말 Redis 캐시 안정성 개선 및 채널당 등록 한도 추가
-- **2026.05.21**: v1.5.0 스트리머 대시보드 추가 (치지직 OAuth 로그인, 명령어/인사말 조회 및 수정, 명령어 쿨타임/활성 상태 관리)
-- **2026.06.11**: v1.6.0 대시보드 출석 명령어 추가, 출석/인사말 치환자 확장, 출석 명령어 시청자별 쿨타임 적용
-- **2026.06.24**: v1.7.0 채팅 오버레이 편집기 추가 (OBS 링크, 미리보기, 테스트 채팅 전송, 옵션 기반 스타일링, 프리셋 저장/불러오기, 고급 CSS 스킨)
+업데이트 내역은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요.
 
 ## ✨ 주요 기능
 
@@ -96,7 +87,6 @@ SSH_USER=ssh_username
 SSH_PASSWORD=ssh_password
 
 # Chzzk API Config
-CLIENT_ID=your_chzzk_client_id
 CLIENT_SECRET=your_chzzk_client_secret
 OPENAPI_BASE=https://openapi.chzzk.naver.com
 PUBLIC_SITE_URL=https://milkywaybot.cloud

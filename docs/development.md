@@ -32,7 +32,7 @@ Dependabot은 매주 Python과 GitHub Actions 업데이트를 생태계별로 �
 
 ## 운영 릴리스
 
-1. `git fetch origin` 후 `git rev-parse origin/dev`로 검증한 SHA를 기록한다. `git diff --stat origin/main...origin/dev`와 실제 변경을 검토하고 사용자와 릴리스 버전을 확정한다.
+1. `git fetch origin` 후 `git rev-parse origin/dev`로 검증한 SHA를 기록한다. `git diff --stat origin/main...origin/dev`와 실제 변경을 검토하고 사용자와 릴리스 버전을 확정한다. `app/main.py`의 `version`과 `CHANGELOG.md`가 릴리스 버전과 다르면 먼저 `dev` 대상 PR로 맞추고 SHA를 다시 기록한다.
 2. 기록한 SHA에서 `release/vX.Y.Z`를 생성한다. 이 저장소의 `main` 대상 PR 제목을 `Release vX.Y.Z`로 지정한다. 변경 요약, 마이그레이션·환경 변수 영향, 검증 결과, 장애 시 복구 계획을 작성한다. 브랜치와 제목 검사는 서비스 버전을 자동 변경하지 않는다.
 3. PR head가 기록한 SHA인지, 기준이 바뀌지 않았는지, 릴리스 전체 변경에 대한 검사가 성공했는지 확인한다. 사용자 승인 후 merge commit으로 병합한다. 운영 변경을 포함한 `main` push는 CI 성공 후 자동 배포된다.
 4. CD는 운영 배포를 직렬화한다. 이미지 게시 전과 서버 체크아웃 전에 대상이 최신 `main`의 조상이거나 동일한 커밋이고 문서를 제외한 파일이 같은지 확인한다. 더 최신 코드가 있거나 확인에 실패하면 중단한다. 수동 실행은 `main` 전용이며 자동 CI 성공 조건을 거치지 않으므로 해당 SHA의 검사 결과와 운영 승인을 먼저 확인한다.
@@ -48,7 +48,7 @@ Dependabot은 매주 Python과 GitHub Actions 업데이트를 생태계별로 �
 
 운영 중인 기능에 영향이 있고 정기 배포를 기다리기 어려운 경우에 사용한다. 개발용 도구만 영향받으면 일반 dev PR로 처리한다.
 
-1. 최신 `origin/main` SHA와 직전 정상 이미지 SHA를 기록한다. 사용자와 패치 버전을 확정한 뒤 이 커밋에서 `release/vX.Y.Z`를 만든다. dev에 있는 미출시 기능은 포함하지 않는다.
+1. 최신 `origin/main` SHA와 직전 정상 이미지 SHA를 기록한다. 사용자와 패치 버전을 확정한 뒤 이 커밋에서 `release/vX.Y.Z`를 만든다. `app/main.py`의 `version`과 `CHANGELOG.md`는 이 브랜치에서 패치 버전에 맞춘다. dev에 있는 미출시 기능은 포함하지 않는다.
 2. 보안 수정과 관련 테스트만 반영한다. Dependabot이 main을 대상으로 제안한 변경도 같은 절차로 검증한다. 로컬 검사 후 `git diff origin/main...HEAD`로 범위를 확인한다.
 3. `Release vX.Y.Z` 제목으로 main 대상 PR을 연다. 적용 범위, 검증 결과, 복구할 이미지와 DB 호환성을 적고 기존 정책·비밀값·의존성·전체 테스트를 유지한다. 기존 권고가 실제로 해소됐는지 별도로 재검사한다. 기준이 바뀌면 최신 main으로 다시 검증한다.
 4. 운영 승인 후 merge commit으로 병합한다. 위 운영 릴리스의 CI·CD와 상태 확인 절차를 따른다. 문제가 생기면 후속 배포를 멈추고 서버 작업 주의사항에 따라 승인된 복구를 진행한다.
