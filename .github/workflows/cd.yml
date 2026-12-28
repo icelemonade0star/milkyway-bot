@@ -86,6 +86,13 @@ jobs:
             set -eu
             cd /app/milkywayBot
 
+            # Compose의 start_interval에 필요한 버전을 컨테이너를 바꾸기 전에 확인한다.
+            docker_version=$(docker version --format '{{.Server.Version}}')
+            [ "${docker_version%%.*}" -ge 25 ] || {
+              echo "Docker 25 이상이 필요하여 배포를 중단합니다. 현재 버전: $docker_version"
+              exit 1
+            }
+
             git fetch origin main
             git merge-base --is-ancestor "$DEPLOY_SHA" FETCH_HEAD
             git diff --quiet "$DEPLOY_SHA" FETCH_HEAD -- . ':(exclude,glob)**/*.md' ':(exclude)docs/**' || {

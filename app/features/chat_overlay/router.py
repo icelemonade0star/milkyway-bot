@@ -185,6 +185,7 @@ async def connect_timer_overlay_websocket(
         await websocket.send_json({
             "type": "overlay-settings", "custom_css": custom_css, "options": options.model_dump(),
         })
+        await overlay_timer_manager.restore(platform_channel_id)
         snapshot = overlay_timer_manager.get_snapshot(platform_channel_id)
         await websocket.send_json({
             "type": "timer", "action": "sync" if snapshot else "delete", "timer": snapshot,
