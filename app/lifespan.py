@@ -9,6 +9,7 @@ from app.core.readiness import load_active_channels
 from app.features.operator.cards import initialize_deck
 import app.core.database as db_module
 from app.core.log_archive import run_channel_log_archive
+from app.core.standby import wait_until_active
 from app.core.tunnel import ParamikoTunnel
 from app.features.chat.session_manager import session_manager
 from app.features.chat_overlay.overlay_manager import overlay_manager
@@ -37,6 +38,9 @@ async def lifespan(app: FastAPI):
     app.state.SessionLocal = session_factory
     app.state.db_pool = engine.pool
 
+    # DB 연결을 먼저 확인해 교대한 뒤의 대기를 줄인다. 채널 목록은 교대 후 다시 읽는다.
+    await load_active_channels(session_factory)
+    active_lock = await wait_until_active()
     channel_ids = await load_active_channels(session_factory)
     if config.OPERATOR_CHANNEL_IDS:
         try:
@@ -108,4 +112,6 @@ async def lifespan(app: FastAPI):
     await overlay_manager.close_all()
     await engine.dispose()
     tunnel.stop()
+    if active_lock:
+        active_lock.close()
     print("✅ 모든 연결 정상 종료")
