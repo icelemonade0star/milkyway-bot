@@ -1,10 +1,10 @@
 # 서버 DB 접속 방법
 
-## 핵심 요약 (2026-07-18 이관 완료)
+## 핵심 요약
 
-운영 PostgreSQL은 `docker-compose.yml`의 `db` 서비스(`postgres:18.7`, `milkywaybot-db-1`)입니다. 호스트에 직접 설치돼 있던 PostgreSQL을 데이터 디렉토리 그대로(`/var/lib/postgresql/18/main` bind mount) 컨테이너로 이전했고, 호스트 쪽 `postgresql@18-main` 서비스는 정지된 상태입니다.
+운영 PostgreSQL은 `docker-compose.yml`의 `db` 서비스(`postgres:18.7`, `milkywaybot-db-1`)입니다. 데이터는 호스트의 `/var/lib/postgresql/18/main`을 bind mount해 사용합니다. 호스트에 설치된 `postgresql@18-main` 서비스는 같은 데이터를 쓰므로 켜면 안 됩니다.
 
-`api` 컨테이너는 도커 네트워크 안에서 서비스명 `db:5432`로 직접 접속합니다. **SSH 터널을 거치는 과거 구조는 완전히 폐기됐습니다** — `.env`의 `SSH_HOST`가 비어있으면 `app/core/tunnel.py`의 `ParamikoTunnel`이 터널을 만들지 않고 `config.DB_HOST`(`db`)로 바로 접속합니다.
+`api` 컨테이너는 도커 네트워크 안에서 서비스명 `db:5432`로 직접 접속합니다. SSH 터널은 사용하지 않습니다. `.env`의 `SSH_HOST`가 비어있으면 `app/core/tunnel.py`의 `ParamikoTunnel`이 터널을 만들지 않고 `config.DB_HOST`(`db`)로 바로 접속합니다.
 
 ## PostgreSQL 18 패치 업데이트
 
@@ -85,7 +85,7 @@ docker compose exec db psql -h 127.0.0.1 -U api_user -d milkyway_db
 
 ### 호스트에서 DBeaver 등 GUI 툴로 접속
 
-`db` 서비스에 `ports: ["127.0.0.1:5432:5432"]`가 게시돼 있어서, 서버에 SSH로 접속한 뒤(또는 로컬 SSH 터널로) `127.0.0.1:5432`로 그대로 붙으면 됩니다(예전 호스트 직접설치 postgres와 동일한 접속 방식이라 DBeaver 설정 변경 불필요).
+`db` 서비스에 `ports: ["127.0.0.1:5432:5432"]`가 게시돼 있어서, 서버에 SSH로 접속한 뒤(또는 로컬 SSH 터널로) `127.0.0.1:5432`로 그대로 붙으면 됩니다.
 
 ### 컨테이너 안에서 앱 코드로 스크립트 실행
 
@@ -109,7 +109,7 @@ image: ${DOCKERHUB_USERNAME}/milkyway_bot:${DEPLOY_SHA:-latest}
 
 `DEPLOY_SHA` 셸 환경변수를 지정하지 않고 `docker compose up -d api` / `restart api` / `up -d --force-recreate api`를 실행하면 태그가 `:latest`로 해석됩니다. **로컬에 이미 `:latest` 태그의 이미지가 캐시돼 있으면 `docker compose up -d`는 pull을 생략하고 그 캐시를 그대로 씁니다** — CD가 배포 때마다 `${DEPLOY_SHA}` 태그로만 pull하고 `:latest` 태그 자체는 갱신하지 않기 때문에, 그 캐시된 `:latest`는 몇 주~몇 달 전의, 심하면 스키마 마이그레이션 이전의 아주 오래된 이미지일 수 있습니다.
 
-**2026-07-18에 이 문제로 두 번 실제 장애를 겪었습니다**: 낡은 이미지가 뜨면서 API 응답은 정상(200 OK)이지만 내부적으로는 완전히 다른(구버전) 코드와 스키마 매핑으로 동작해, 인증 목록 조회·채팅 세션 복구 등이 조용히 오작동했습니다. 에러 로그도 남지 않아 원인 파악이 매우 어려웠습니다.
+**이 문제로 실제 장애를 두 번 겪었습니다**: 낡은 이미지가 뜨면서 API 응답은 정상(200 OK)이지만 내부적으로는 완전히 다른(구버전) 코드와 스키마 매핑으로 동작해, 인증 목록 조회·채팅 세션 복구 등이 조용히 오작동했습니다. 에러 로그도 남지 않아 원인 파악이 매우 어려웠습니다.
 
 **규칙**: 서버에서 `api`를 수동으로 재기동/재생성할 때는 반드시 먼저 최신 SHA를 지정하세요.
 
