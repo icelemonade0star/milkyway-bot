@@ -107,8 +107,4 @@ jobs:
             mkdir -p nginx-runtime
             cp fastapi.conf nginx-runtime/fastapi.conf
 
-            DEPLOY_SHA=$DEPLOY_SHA docker compose pull api
-            DEPLOY_SHA=$DEPLOY_SHA docker compose up -d --remove-orphans --wait --wait-timeout 120
-            DEPLOY_SHA=$DEPLOY_SHA docker compose exec -T nginx nginx -t
-            DEPLOY_SHA=$DEPLOY_SHA docker compose exec -T nginx nginx -s reload
-            docker image prune -f
+            bash scripts/deploy.sh
