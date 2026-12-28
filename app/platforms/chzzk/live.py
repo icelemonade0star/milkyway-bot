@@ -47,7 +47,11 @@ class ChzzkLiveProvider:
         if response.status_code != 200:
             return None
 
-        content = response.json().get("content") or {}
+        payload = response.json()
+        if payload.get("code", 200) != 200 or "content" not in payload:
+            return None
+        # 방송한 적이 없거나 오래 쉰 채널은 정상 응답에서도 content가 비어 있다.
+        content = payload["content"] or {}
         status = content.get("status") or "UNKNOWN"
         opened_at = self._parse_kst_datetime(content.get("openDate"))
         closed_at = self._parse_kst_datetime(content.get("closeDate"))

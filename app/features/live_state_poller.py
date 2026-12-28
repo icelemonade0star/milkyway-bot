@@ -3,7 +3,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 
 import app.core.config as config
 from app.db import models
@@ -85,9 +85,10 @@ class LiveStatePoller:
         channel = models.V2Channel
         stream = models.V2StreamSession
         state = models.V2ChannelLiveState
-        # 이번 점검에서 방송 종료가 확인된 채널만 대상으로 한다.
+        # 이번 점검에서 방송 종료가 확인됐거나, 정상 응답에 방송 정보가 없는 채널만 대상으로 한다.
         closed = select(state.channel_id).where(
-            state.status == "CLOSE", state.last_checked_at >= started,
+            or_(state.status == "CLOSE", and_(state.status == "UNKNOWN", state.raw_status == {})),
+            state.last_checked_at >= started,
         )
         recent = select(stream.id).where(
             stream.channel_id == channel.id,
