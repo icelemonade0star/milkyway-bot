@@ -108,7 +108,9 @@ def test_replay_has_new_identity_and_no_absolute_time_fields(monkeypatch):
         snapshot = manager.get_snapshot("channel")
         assert snapshot is not None
         assert snapshot["timer_id"] == initial["timer_id"]
-        manager._states["channel"].ends_at_ms = 1
+        state = manager._states["channel"]
+        assert state is not None
+        state.ends_at_ms = 1
         await manager.play("channel")
         replay = manager.get_snapshot("channel")
         assert replay is not None

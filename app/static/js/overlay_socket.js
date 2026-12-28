@@ -19,7 +19,7 @@ function connectOverlaySocket(path, onMessage) {
         socket.addEventListener("close", () => {
             if (stopped) return;
             retryTimeout = window.setTimeout(connect, retryDelay);
-            retryDelay = Math.min(retryDelay * 2, 30000);
+            retryDelay = Math.min(retryDelay * 2, 5000);
         });
     }
 
