@@ -31,6 +31,48 @@ API 컨테이너는 시작 후 최대 60초 동안 2초 간격으로 검사하�
 systemctl is-enabled postgresql@18-main postgresql
 ```
 
+## 자동 백업과 복원
+
+`milkyway-backup.timer`가 매일 05:17(한국 시간)에 전체 DB를 `/var/lib/milkyway-backup`에 백업합니다. 덤프를 끝까지 읽어 확인한 뒤 저장하고, 새 백업에 성공했을 때만 14일이 지난 파일을 지웁니다. 실패하면 10분 간격으로 최대 세 번 시도합니다. 서버가 꺼져 있어 놓친 백업은 다시 켜진 뒤 실행합니다.
+
+백업에는 로그인 토큰이 들어 있어 `deploy`와 `root`만 읽을 수 있습니다. 공유하거나 저장소에 올리지 마세요. **같은 디스크에 저장하므로 디스크 고장에는 대비할 수 없습니다.** 타로 이미지(`tarot_data` 볼륨)와 `.env`는 포함하지 않습니다.
+
+### 설치
+
+CD는 systemd 설정을 바꾸지 않습니다. 처음 한 번, 그리고 `scripts/backup/`의 `.service`나 `.timer` 파일이 바뀌었을 때 서버에서 실행하세요.
+
+```bash
+cd /app/milkywayBot
+sudo cp scripts/backup/milkyway-backup.service scripts/backup/milkyway-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now milkyway-backup.timer
+sudo systemctl start milkyway-backup.service
+```
+
+### 확인
+
+```bash
+systemctl list-timers milkyway-backup.timer
+sudo journalctl -u milkyway-backup.service -n 20 --no-pager
+sudo ls -lh /var/lib/milkyway-backup
+```
+
+실패해도 별도 알림은 보내지 않으므로 배포 전에 최근 백업 시각을 확인하세요.
+
+### 복원
+
+복원하면 백업 이후의 변경은 사라집니다. 먼저 현재 상태를 백업하고 봇을 멈춥니다. 복원은 한 트랜잭션으로 처리하므로 실패하면 기존 데이터가 유지됩니다. 끝나면 Redis 캐시를 비우며, 진행 중이던 타이머도 함께 사라집니다.
+
+```bash
+cd /app/milkywayBot
+sudo systemctl start milkyway-backup.service
+docker compose stop api
+sudo bash scripts/backup/restore_db.sh /var/lib/milkyway-backup/<백업 파일>
+docker compose start api
+```
+
+백업 이후 스키마가 바뀌었다면 바로 복원하지 말고, 백업 시점의 코드와 스키마가 맞는지 먼저 확인하세요.
+
 ## DB에 직접 접속하는 법
 
 ### 컨테이너 안에서 psql로 접속

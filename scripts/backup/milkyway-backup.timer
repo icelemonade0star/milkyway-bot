@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Milkyway Bot DB backup
+
+[Timer]
+OnCalendar=*-*-* 05:17:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target
