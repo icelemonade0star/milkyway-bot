@@ -88,6 +88,10 @@ for (const file of ["timer_overlay.js", "chat_overlay.js"]) {
         r.sockets[2].events.open();
         r.sockets[2].close();
         assert.equal(r.fire(), 1000);
+        for (const delay of [2000, 4000, 5000, 5000]) {
+            r.sockets.at(-1).close();
+            assert.equal(r.fire(), delay);
+        }
         r.events.pagehide();
         assert.equal(r.tasks.size, 0);
     });

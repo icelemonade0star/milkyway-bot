@@ -1,12 +1,20 @@
+import asyncio
+import json
+import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from uuid import uuid4
 
 from app.features.chat_overlay.broadcaster import timer_overlay_broadcaster
+from app.redis.redis_service import redis_client
 
+logger = logging.getLogger("OverlayTimer")
 
 _MAX_TIMER_SECONDS = 24 * 60 * 60
+# 가장 긴 타이머가 끝난 뒤에도 하루 동안 다시 재생할 수 있게 보관한다.
+_STORE_TTL_SECONDS = 2 * _MAX_TIMER_SECONDS
+_STORE_TIMEOUT_SECONDS = 1
 _CLOCK_PATTERN = re.compile(r"^\d{1,2}(?::\d{1,2}){1,2}$")
 _UNIT_PATTERN = re.compile(r"(\d+)\s*(시간|시|h|분|m|초|s)", re.IGNORECASE)
 
@@ -80,8 +88,42 @@ def parse_timer_duration(raw: str) -> int | None:
 
 
 class OverlayTimerManager:
-    def __init__(self):
-        self._states: dict[str, TimerState] = {}
+    def __init__(self, redis=None):
+        # 값이 None이면 타이머가 없음을 이미 확인한 채널이다.
+        self._states: dict[str, TimerState | None] = {}
+        self._redis = redis
+
+    @staticmethod
+    def _key(channel_id: str) -> str:
+        return f"v2:overlay_timer:chzzk:{channel_id}"
+
+    async def restore(self, channel_id: str):
+        """재시작 후 처음 쓰는 채널의 타이머를 Redis에서 읽는다."""
+        if self._redis is None or channel_id in self._states:
+            return
+        try:
+            raw = await asyncio.wait_for(self._redis.get(self._key(channel_id)), _STORE_TIMEOUT_SECONDS)
+            state = TimerState(**json.loads(raw)) if raw else None
+        except Exception as exc:
+            logger.warning("타이머 복원 실패: %s", type(exc).__name__)
+            return
+        # 읽는 동안 새로 만든 타이머를 덮어쓰지 않는다.
+        self._states.setdefault(channel_id, state)
+
+    async def _store(self, channel_id: str):
+        """저장에 실패해도 현재 타이머는 메모리에서 계속 동작한다."""
+        if self._redis is None:
+            return
+        state = self._states.get(channel_id)
+        key = self._key(channel_id)
+        try:
+            if state:
+                write = self._redis.set(key, json.dumps(asdict(state)), ex=_STORE_TTL_SECONDS)
+            else:
+                write = self._redis.delete(key)
+            await asyncio.wait_for(write, _STORE_TIMEOUT_SECONDS)
+        except Exception as exc:
+            logger.warning("타이머 저장 실패: %s", type(exc).__name__)
 
     def get_snapshot(self, channel_id: str) -> dict | None:
         state = self._states.get(channel_id)
@@ -108,8 +150,10 @@ class OverlayTimerManager:
         )
         self._states[channel_id] = state
         await self.publish_snapshot(channel_id)
+        await self._store(channel_id)
 
     async def play(self, channel_id: str) -> bool:
+        await self.restore(channel_id)
         state = self._states.get(channel_id)
         if not state:
             return False
@@ -124,9 +168,11 @@ class OverlayTimerManager:
         state.started_at_ms = now
         state.ends_at_ms = now + remaining_ms
         await self.publish_snapshot(channel_id)
+        await self._store(channel_id)
         return True
 
     async def pause(self, channel_id: str) -> bool:
+        await self.restore(channel_id)
         state = self._states.get(channel_id)
         if not state:
             return False
@@ -136,15 +182,19 @@ class OverlayTimerManager:
         state.started_at_ms = None
         state.ends_at_ms = None
         await self.publish_snapshot(channel_id)
+        await self._store(channel_id)
         return True
 
     async def clear(self, channel_id: str) -> bool:
-        existed = self._states.pop(channel_id, None) is not None
+        await self.restore(channel_id)
+        existed = self._states.get(channel_id) is not None
+        self._states[channel_id] = None
         await timer_overlay_broadcaster.publish(
             channel_id,
             {"type": "timer", "action": "delete"},
         )
+        await self._store(channel_id)
         return existed
 
 
-overlay_timer_manager = OverlayTimerManager()
+overlay_timer_manager = OverlayTimerManager(redis_client)

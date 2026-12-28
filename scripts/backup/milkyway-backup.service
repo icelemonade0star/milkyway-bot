@@ -1,0 +1,18 @@
+[Unit]
+Description=Milkyway Bot DB backup
+Wants=docker.service
+After=docker.service
+StartLimitIntervalSec=3h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=deploy
+StateDirectory=milkyway-backup
+StateDirectoryMode=0700
+ExecStart=/bin/bash /app/milkywayBot/scripts/backup/backup_db.sh
+Nice=10
+TimeoutStartSec=10min
+# 배포 중 DB가 잠시 꺼진 경우를 위해 최대 세 번 시도한다.
+Restart=on-failure
+RestartSec=10min

@@ -19,6 +19,10 @@ API는 활성 채널 목록을 읽은 후에만 초기화를 진행합니다. DB
 
 시작 후 `/health`는 PostgreSQL과 Redis에 모두 응답을 받아야 200을 반환합니다. 연결 실패나 3초 제한 초과 시 503을 반환합니다. 개별 치지직 채팅 연결은 별도로 확인하세요.
 
+API 컨테이너는 시작 후 최대 60초 동안 2초 간격으로 검사하고, 정상 판정을 받으면 30초 간격으로 돌아갑니다. 이 설정에는 Docker 25 이상이 필요하며, CD는 서버 버전이 낮으면 컨테이너를 바꾸기 전에 배포를 중단합니다. Nginx는 `1.30` 안정 버전으로 고정하며 보안 패치를 받으려면 `docker compose pull nginx` 후 다시 생성해야 합니다.
+
+진행 중인 타이머는 Redis에 최대 48시간 보관하므로 API를 다시 시작해도 이어집니다. 재시작하는 동안에도 남은 시간은 계속 줄어듭니다. Redis에 저장하지 못하면 타이머는 계속 동작하지만 재시작 후 복원되지 않습니다.
+
 네 서비스 모두 `restart: unless-stopped`이므로 비정상 종료나 서버 재부팅 후 Docker가 다시 시작합니다. `docker compose stop`으로 직접 멈춘 컨테이너는 자동으로 시작하지 않습니다. `depends_on` 순서는 재부팅 시 적용되지 않으므로 `docker compose ps`와 `/health`, 채팅 세션 복구를 확인하세요.
 
 호스트에 남아 있는 PostgreSQL이 부팅 시 함께 시작되면 같은 데이터 디렉토리와 포트를 두고 `db` 컨테이너와 충돌합니다. 아래 결과가 `disabled` 또는 `masked`인지 먼저 확인하세요.
@@ -26,6 +30,48 @@ API는 활성 채널 목록을 읽은 후에만 초기화를 진행합니다. DB
 ```bash
 systemctl is-enabled postgresql@18-main postgresql
 ```
+
+## 자동 백업과 복원
+
+`milkyway-backup.timer`가 매일 05:17(한국 시간)에 전체 DB를 `/var/lib/milkyway-backup`에 백업합니다. 덤프를 끝까지 읽어 확인한 뒤 저장하고, 새 백업에 성공했을 때만 14일이 지난 파일을 지웁니다. 실패하면 10분 간격으로 최대 세 번 시도합니다. 서버가 꺼져 있어 놓친 백업은 다시 켜진 뒤 실행합니다.
+
+백업에는 로그인 토큰이 들어 있어 `deploy`와 `root`만 읽을 수 있습니다. 공유하거나 저장소에 올리지 마세요. **같은 디스크에 저장하므로 디스크 고장에는 대비할 수 없습니다.** 타로 이미지(`tarot_data` 볼륨)와 `.env`는 포함하지 않습니다.
+
+### 설치
+
+CD는 systemd 설정을 바꾸지 않습니다. 처음 한 번, 그리고 `scripts/backup/`의 `.service`나 `.timer` 파일이 바뀌었을 때 서버에서 실행하세요.
+
+```bash
+cd /app/milkywayBot
+sudo cp scripts/backup/milkyway-backup.service scripts/backup/milkyway-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now milkyway-backup.timer
+sudo systemctl start milkyway-backup.service
+```
+
+### 확인
+
+```bash
+systemctl list-timers milkyway-backup.timer
+sudo journalctl -u milkyway-backup.service -n 20 --no-pager
+sudo ls -lh /var/lib/milkyway-backup
+```
+
+실패해도 별도 알림은 보내지 않으므로 배포 전에 최근 백업 시각을 확인하세요.
+
+### 복원
+
+복원하면 백업 이후의 변경은 사라집니다. 먼저 현재 상태를 백업하고 봇을 멈춥니다. 복원은 한 트랜잭션으로 처리하므로 실패하면 기존 데이터가 유지됩니다. 끝나면 Redis 캐시를 비우며, 진행 중이던 타이머도 함께 사라집니다.
+
+```bash
+cd /app/milkywayBot
+sudo systemctl start milkyway-backup.service
+docker compose stop api
+sudo bash scripts/backup/restore_db.sh /var/lib/milkyway-backup/<백업 파일>
+docker compose start api
+```
+
+백업 이후 스키마가 바뀌었다면 바로 복원하지 말고, 백업 시점의 코드와 스키마가 맞는지 먼저 확인하세요.
 
 ## DB에 직접 접속하는 법
 
