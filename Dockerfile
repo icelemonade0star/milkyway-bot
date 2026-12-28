@@ -19,12 +19,16 @@ FROM python:${PYTHON_VERSION}-slim AS final
 WORKDIR /app
 ENV PYTHONPATH=/app
 
+# 컨테이너를 새로 만들 때마다 표준 라이브러리를 다시 컴파일하지 않게 한다.
+RUN python -m compileall -q /usr/local/lib/python3.*
+
 # 가상환경 복사
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # 애플리케이션 코드 복사
 COPY ./app /app/app
+RUN python -m compileall -q /app/app
 
 # 시작 스크립트 복사
 COPY ./scripts/start.sh /app/start.sh
