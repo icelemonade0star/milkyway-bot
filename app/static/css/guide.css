@@ -47,7 +47,7 @@ code { background: var(--guide-code-bg); border-radius: 5px; padding: .15em .4em
 .guide-steps li > a:not(.guide-cta) { font-size: 13px; }
 .guide-cta { display: inline-block; border-radius: 7px; padding: 10px 16px; background: var(--guide-accent); color: #092612; text-decoration: none; font-weight: 700; font-size: 13px; }
 .guide-cta:hover { background: var(--guide-accent-bright); }
-.guide-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.guide-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .guide-card { text-decoration: none; color: var(--guide-text); background: var(--guide-surface); border: 1px solid var(--guide-line); border-radius: 12px; padding: 22px; display: flex; flex-direction: column; align-items: start; }
 .guide-card:hover { border-color: var(--guide-accent); }
 .card-number { color: var(--guide-accent-bright); font-size: 12px; letter-spacing: 1px; }
