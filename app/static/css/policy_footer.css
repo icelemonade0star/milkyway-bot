@@ -1,0 +1,4 @@
+.policy-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; padding: 16px 16px 28px; font-size: 13px; }
+.policy-footer a { display: inline; width: auto; min-height: 0; padding: 6px 0; background: none; color: #5b6660; font-weight: 400; font-size: 13px; text-decoration: none; }
+.policy-footer a:hover { background: none; text-decoration: underline; }
+main > .policy-footer { padding: 16px 0 0; }
