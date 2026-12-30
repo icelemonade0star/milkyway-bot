@@ -24,7 +24,7 @@ setup_global_logging()
 app = FastAPI(
     lifespan=lifespan,
     title="milkyway bot",
-    version="1.6.3",
+    version="1.7.0",
     docs_url=None,
     description="밀키웨이 봇 API 문서입니다.",
     openapi_tags=OPENAPI_TAGS,
