@@ -150,7 +150,16 @@ document.querySelectorAll("[data-action]").forEach((button) => {
         const action = button.dataset.action;
 
         try {
-            if (action === "save") {
+            if (action === "save" && resource === "youtube-notifications") {
+                await request(resource, "PUT", {
+                    key,
+                    discord_channel_id: row.querySelector("[name='discord_channel_id']").value,
+                    mention: row.querySelector("[name='mention']").value,
+                    message: row.querySelector("[name='message']").value,
+                    is_active: row.querySelector("[name='is_active']").checked,
+                });
+                setStatus(statusResource, "저장되었습니다.");
+            } else if (action === "save") {
                 const field = resource === "commands" ? "command" : "keyword";
                 const body = {
                     [field]: key,

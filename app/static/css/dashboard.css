@@ -164,6 +164,10 @@ h2 {
     grid-template-columns: minmax(110px, 0.7fr) minmax(160px, 1fr) minmax(160px, 1fr) minmax(160px, 1fr) 96px auto;
 }
 
+.editor.youtube-editor {
+    grid-template-columns: minmax(170px, 1.2fr) minmax(150px, 1fr) 120px minmax(180px, 1.6fr) auto;
+}
+
 input, textarea, select {
     width: 100%;
     border: 1px solid var(--line);
@@ -310,8 +314,28 @@ tr:last-child td {
         padding: 14px 0;
     }
 
-    .editor {
+    .editor,
+    .editor.youtube-editor {
         grid-template-columns: 1fr;
+    }
+
+    .youtube-table thead {
+        display: none;
+    }
+
+    .youtube-table, .youtube-table tbody, .youtube-table tr, .youtube-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .youtube-table td {
+        border: 0;
+        padding: 4px 0;
+    }
+
+    .youtube-table tr {
+        border-top: 1px solid var(--line);
+        padding: 10px 0;
     }
 
     .meta {

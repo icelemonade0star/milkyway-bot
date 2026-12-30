@@ -23,7 +23,7 @@ FastAPI와 SQLAlchemy(Async)를 기반으로 구축되었으며, 확장 가능�
 - **채팅 오버레이**: OBS 브라우저 소스용 채팅창 링크 제공, 샘플/현재 채팅 미리보기, 옵션 기반 디자인 편집
 - **오버레이 프리셋과 스킨**: 스타일 프리셋 저장/불러오기, 고급 CSS 편집, 이미지 스킨 적용을 위한 `.chat-frame`, `.chat-list`, `.chat-message` 구조 지원
 - **데이터베이스**: PostgreSQL (SQLAlchemy ORM 사용)
-- **디스코드 연동**: 치지직 방송 시작 시 실시간 채널 알림
+- **디스코드 연동**: 치지직 방송 시작 시 실시간 채널 알림, 스트리머별 유튜브 새 영상 알림 ([설치 및 동작](docs/youtube-notifications.md))
 - **보안**: SSH 터널링을 통한 안전한 DB 연결 지원, 관리자 API 토큰 인증 (서버에서 DB 직접 접속/디버깅이 필요하면 [docs/db-access.md](docs/db-access.md) 참고)
 
 ## 🛠️ 기술 스택
@@ -108,6 +108,12 @@ MAX_GREETINGS_PER_CHANNEL=30
 
 # Discord Config
 DISCORD_TOKEN=your_discord_bot_token
+
+# YouTube 새 영상 알림 (선택, 비워두면 기능을 끔)
+YOUTUBE_API_KEY=your_youtube_data_api_key
+# 스트리머당 등록 개수와 서비스 전체 유튜브 채널 수
+MAX_YOUTUBE_NOTIFICATIONS_PER_CHANNEL=2
+MAX_YOUTUBE_CHANNELS_TOTAL=180
 
 # Admin API Token
 # /admin/*, /chat/send, /chat/create/session, /chat/close/session, /auth/list, /auth/refresh 보호

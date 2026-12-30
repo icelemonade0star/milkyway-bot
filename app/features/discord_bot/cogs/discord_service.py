@@ -8,7 +8,7 @@ class DiscordService:
     def __init__(self):
         self.logger = logging.getLogger("DiscordService")
 
-    async def send_message(self, channel_id: Union[str, int], message: str, embed: Optional[discord.Embed] = None) -> bool:
+    async def send_message(self, channel_id: Union[str, int], message: str, embed: Optional[discord.Embed] = None, *, allowed_mentions: Optional[discord.AllowedMentions] = None) -> bool:
         """
         디스코드 채널 ID로 메시지를 전송합니다.
         
@@ -16,6 +16,7 @@ class DiscordService:
             channel_id (Union[str, int]): 디스코드 채널 ID
             message (str): 보낼 텍스트 메시지
             embed (Optional[discord.Embed]): (선택) 임베드 객체
+            allowed_mentions (Optional[discord.AllowedMentions]): (선택) 실제로 호출할 멘션 범위
 
         Returns:
             bool: 전송 성공 여부
@@ -46,10 +47,12 @@ class DiscordService:
             if channel:
                 # 텍스트 채널인지 확인 (send 메서드가 있는지)
                 if isinstance(channel, discord.abc.Messageable):
+                    options = {}
                     if embed is not None:
-                        await channel.send(content=message, embed=embed)
-                    else:
-                        await channel.send(content=message)
+                        options["embed"] = embed
+                    if allowed_mentions is not None:
+                        options["allowed_mentions"] = allowed_mentions
+                    await channel.send(content=message, **options)
                     self.logger.info(f"메시지 전송 성공: {getattr(channel, 'name', target_id)} ({target_id})")
                     return True
                 else:
