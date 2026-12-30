@@ -52,6 +52,18 @@ def test_operator_checks_every_route_and_rechecks_revocation(operator, monkeypat
     assert client.get("/operator").status_code == 403
 
 
+def test_bot_registration_state_cookie_is_protected(monkeypatch):
+    from app.features.auth.platforms import chzzk
+    monkeypatch.setattr(chzzk, "DASHBOARD_COOKIE_SECURE", True)
+    app = FastAPI()
+    app.include_router(chzzk.chzzk_auth_router)
+    app.dependency_overrides[chzzk.get_chzzk_auth] = lambda: SimpleNamespace(
+        get_auth_url=lambda: ("https://chzzk.example/login", "state"),
+    )
+    cookie = TestClient(app, base_url=SITE, follow_redirects=False).get("/chzzk").headers["set-cookie"]
+    assert {"HttpOnly", "Secure", "SameSite=lax"} <= set(cookie.split("; "))
+
+
 def test_dashboard_oauth_allows_operator_without_registering_bot(operator, monkeypatch):
     monkeypatch.setattr(config, "CLIENT_SECRET", "test-client-secret")
     from app.features.auth.platforms import chzzk

@@ -33,7 +33,10 @@ async def auth_redirect(platform_auth=Depends(get_chzzk_auth)):
     url, state = platform_auth.get_auth_url()
 
     response = RedirectResponse(url=url)
-    response.set_cookie(key="oauth_state", value=state, httponly=True, max_age=300)
+    response.set_cookie(
+        key="oauth_state", value=state, httponly=True, max_age=300,
+        secure=DASHBOARD_COOKIE_SECURE, samesite="lax",
+    )
     return response
 
 
