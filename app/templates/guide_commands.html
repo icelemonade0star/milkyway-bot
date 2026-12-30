@@ -100,4 +100,19 @@
             <div class="usage">!알림삭제 <span class="admin-only">관리자용</span></div>
             <div class="desc">설정된 디스코드 방송 알림을 해제합니다.</div>
         </div>
+
+        <h3 id="youtube">유튜브 새 영상 알림</h3>
+        <div class="command">
+            <div class="usage">대시보드 → 알림 → 유튜브 새 영상 알림</div>
+            <div class="desc">
+                유튜브 채널에 새 영상이 올라오면 디스코드로 알려줍니다. 매시 정각과 30분에 확인합니다.
+                <div class="note">
+                    <strong>설정 방법:</strong><br>
+                    1. 위 초대 링크로 봇을 디스코드 서버에 초대하고, 알림을 받을 채널의 ID를 복사합니다.<br>
+                    2. <a href="/auth/dashboard">대시보드</a>에 유튜브 채널 주소와 디스코드 채널 ID를 입력합니다. 멘션 대상과 알림 멘트도 바꿀 수 있습니다.<br>
+                    3. 디스코드 채널에 확인 메시지가 오면 설정이 끝난 것입니다. 이후에 공개된 영상부터 알립니다.
+                </div>
+                쇼츠도 함께 알리며, 예약된 라이브와 최초 공개는 시작한 뒤에 알립니다.
+            </div>
+        </div>
 {% endblock %}
