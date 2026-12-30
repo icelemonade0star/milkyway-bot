@@ -85,12 +85,9 @@
     </div>
     <div id="prompt" class="paper" hidden>
       <h3>AI에게 해석 맡기기</h3>
-      <label for="question">보고 싶은 운세</label>
-      <textarea id="question" rows="2" maxlength="200" placeholder="예: 이번 달 연애운이 궁금해요" autocomplete="off"></textarea>
-      <div class="copies">
-        <button type="button" class="primary" id="copyAll">전체 복사</button>
-        <button type="button" id="copyCards">카드만 복사</button>
-      </div>
+      <textarea id="question" rows="1" maxlength="200" aria-label="보고 싶은 운세" placeholder="보고 싶은 운세 (예: 이번 달 연애운)" autocomplete="off"></textarea>
+      <button type="button" class="primary" id="copyAll">전체 복사</button>
+      <button type="button" id="copyCards">카드만 복사</button>
       <p id="copyStatus" role="status"></p>
       <textarea id="copyText" rows="8" readonly aria-label="복사할 내용" hidden></textarea>
     </div>
