@@ -187,3 +187,16 @@ document.querySelectorAll("[data-action]").forEach((button) => {
         }
     });
 });
+
+const menuLinks = [...document.querySelectorAll(".menu a[href^='#']")];
+
+function markCurrentMenu() {
+    const target = document.getElementById(location.hash.slice(1));
+    const current = menuLinks.find((link) => document.querySelector(link.hash).contains(target)) || menuLinks[0];
+    menuLinks.forEach((link) => link.toggleAttribute("aria-current", false));
+    current.setAttribute("aria-current", "page");
+    current.scrollIntoView({block: "nearest", inline: "nearest"});
+}
+
+window.addEventListener("hashchange", markCurrentMenu);
+markCurrentMenu();
