@@ -239,6 +239,72 @@
                 </div>
             </article>
 
+            {% if youtube_enabled %}
+            <article class="panel wide">
+                <div class="panel-head">
+                    <div class="panel-title">
+                        <h2>유튜브 새 영상 알림</h2>
+                        <div class="token-help">
+                            <span>치환자: [채널명], [제목]</span>
+                        </div>
+                    </div>
+                    <span class="badge">{{ youtube_notifications|length }} / {{ limits.max_youtube_notifications }}개</span>
+                </div>
+                <div class="panel-body">
+                    {% if youtube_notifications|length < limits.max_youtube_notifications %}
+                    <form class="editor youtube-editor" data-resource="youtube-notifications">
+                        <input name="youtube_channel" aria-label="유튜브 채널" placeholder="유튜브 채널 주소 또는 @핸들" required>
+                        <input name="discord_channel_id" aria-label="디스코드 채널 ID" inputmode="numeric" placeholder="디스코드 채널 ID" value="{{ dashboard.notification.destination_channel_id if dashboard.notification and dashboard.notification.is_active else '' }}" required>
+                        <input name="mention" aria-label="멘션" placeholder="멘션 없음" value="@everyone">
+                        <input name="message" aria-label="알림 멘트" maxlength="200" placeholder="[채널명] 유튜브에 새 영상이 올라왔습니다!">
+                        <button class="primary" type="submit">추가</button>
+                    </form>
+                    {% endif %}
+
+                    {% if youtube_notifications %}
+                    <table class="youtube-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 18%;">유튜브 채널</th>
+                                <th style="width: 190px;">디스코드 채널 ID</th>
+                                <th style="width: 130px;">멘션</th>
+                                <th>멘트</th>
+                                <th style="width: 80px;">상태</th>
+                                <th style="width: 130px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in youtube_notifications %}
+                            <tr data-resource="youtube-notifications" data-key="{{ item.youtube_channel_id }}">
+                                <td><a href="https://www.youtube.com/channel/{{ item.youtube_channel_id }}" target="_blank" rel="noopener noreferrer">{{ item.youtube_channel_name }}</a></td>
+                                <td><input name="discord_channel_id" aria-label="디스코드 채널 ID" inputmode="numeric" value="{{ item.discord_channel_id }}"></td>
+                                <td><input name="mention" aria-label="멘션" placeholder="없음" value="{{ item.mention or '' }}"></td>
+                                <td><textarea name="message" aria-label="알림 멘트" maxlength="200" placeholder="[채널명] 유튜브에 새 영상이 올라왔습니다!">{{ item.message or '' }}</textarea></td>
+                                <td>
+                                    <label class="status-toggle">
+                                        <input name="is_active" type="checkbox" {% if item.is_active %}checked{% endif %}>
+                                        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                                    </label>
+                                </td>
+                                <td>
+                                    <div class="actions">
+                                        <button class="primary" type="button" data-action="save">저장</button>
+                                        <button class="danger" type="button" data-action="delete">삭제</button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="empty">등록된 유튜브 채널이 없습니다.</p>
+                    {% endif %}
+                    <p class="hint">매시 정각과 30분에 새 영상을 확인합니다. 멘션에는 @everyone, @here 또는 디스코드 역할 ID를 입력하고, 원하지 않으면 비워두세요. 멘트를 비워두면 기본 문구로 보냅니다. <a href="/guide/commands#youtube">설정 방법</a></p>
+                    <p class="status" data-status="youtube-notifications"></p>
+                </div>
+            </article>
+            {% endif %}
+
             <article class="panel wide">
                 <div class="panel-head">
                     <h2>출석 랭킹</h2>

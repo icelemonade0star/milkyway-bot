@@ -39,6 +39,11 @@ def _preset_payload(preset) -> dict:
 from app.features.dashboard.messages import save_error_detail
 from app.features.dashboard.schemas import CommandSaveRequest, DeleteRequest, GreetingSaveRequest
 from app.features.dashboard.service import DashboardService
+from app.features.youtube_notifications.schemas import (
+    YouTubeNotificationCreateRequest,
+    YouTubeNotificationUpdateRequest,
+)
+from app.features.youtube_notifications.service import YouTubeNotificationError, YouTubeNotificationService
 from app.platforms.constants import PLATFORM_CHZZK
 
 dashboard_router = APIRouter(prefix="/auth/dashboard", tags=["dashboard"])
@@ -104,6 +109,11 @@ async def dashboard(
     if not dashboard_data:
         raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
 
+    youtube_enabled = bool(config.YOUTUBE_API_KEY)
+    youtube_notifications = (
+        await YouTubeNotificationService(db).list(DASHBOARD_PLATFORM, session["channel_id"]) if youtube_enabled else []
+    )
+
     restored = request.cookies.get(RESTORED_COOKIE) == "1"
     response = templates.TemplateResponse(
         request=request, name="dashboard.html",
@@ -112,9 +122,12 @@ async def dashboard(
             "restored": restored,
             "session": session,
             "dashboard": dashboard_data,
+            "youtube_enabled": youtube_enabled,
+            "youtube_notifications": youtube_notifications,
             "is_operator": session["channel_id"] in config.OPERATOR_CHANNEL_IDS,
             "limits": {
                 "max_chat_response_chars": MAX_CHAT_RESPONSE_CHARS,
+                "max_youtube_notifications": config.MAX_YOUTUBE_NOTIFICATIONS_PER_CHANNEL,
             },
         },
     )
@@ -317,4 +330,54 @@ async def delete_greeting(
     success = await DashboardService(db).delete_greeting(DASHBOARD_PLATFORM, session["channel_id"], payload.key)
     if not success:
         raise HTTPException(status_code=404, detail="인사말을 찾을 수 없습니다.")
+    return {"status": "success"}
+
+
+def require_youtube_enabled():
+    if not config.YOUTUBE_API_KEY:
+        raise HTTPException(status_code=503, detail="유튜브 알림을 사용할 수 없습니다.")
+
+
+@dashboard_router.post("/youtube-notifications", dependencies=[Depends(require_youtube_enabled)])
+async def create_youtube_notification(
+    payload: YouTubeNotificationCreateRequest,
+    session: dict = Depends(get_dashboard_session),
+    db: AsyncSession = Depends(get_async_db),
+):
+    try:
+        await YouTubeNotificationService(db).create(
+            DASHBOARD_PLATFORM, session["channel_id"],
+            payload.youtube_channel, payload.discord_channel_id, payload.mention, payload.message,
+        )
+    except YouTubeNotificationError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    return {"status": "success"}
+
+
+@dashboard_router.put("/youtube-notifications", dependencies=[Depends(require_youtube_enabled)])
+async def update_youtube_notification(
+    payload: YouTubeNotificationUpdateRequest,
+    session: dict = Depends(get_dashboard_session),
+    db: AsyncSession = Depends(get_async_db),
+):
+    try:
+        await YouTubeNotificationService(db).update(
+            DASHBOARD_PLATFORM, session["channel_id"],
+            payload.key, payload.discord_channel_id, payload.mention, payload.message, payload.is_active,
+        )
+    except YouTubeNotificationError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    return {"status": "success"}
+
+
+@dashboard_router.delete("/youtube-notifications", dependencies=[Depends(require_youtube_enabled)])
+async def delete_youtube_notification(
+    payload: DeleteRequest,
+    session: dict = Depends(get_dashboard_session),
+    db: AsyncSession = Depends(get_async_db),
+):
+    try:
+        await YouTubeNotificationService(db).delete(DASHBOARD_PLATFORM, session["channel_id"], payload.key)
+    except YouTubeNotificationError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     return {"status": "success"}
