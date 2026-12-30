@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from app.db import models
 from app.core.config import MAX_CHAT_RESPONSE_CHARS, MAX_COMMAND_NAME_CHARS, MAX_COMMANDS_PER_CHANNEL, MAX_GREETINGS_PER_CHANNEL
 from app.core.database import get_async_db
+from app.features.broadcast_sessions import SESSION_LOOKBACK, broadcast_starts, close_replaced_sessions
 from app.platforms.registry import get_live_provider
 from app.features.chat.handling.helpers import SYSTEM_COMMANDS
 from datetime import datetime, timedelta, timezone
@@ -488,12 +489,15 @@ class ChatService:
         if not v2_channel:
             return None
 
-        previous_session = (await self.db.execute(
-            select(models.V2StreamSession).where(
+        sessions = (await self.db.execute(
+            select(models.V2StreamSession.opened_at, models.V2StreamSession.closed_at).where(
                 models.V2StreamSession.channel_id == v2_channel.id,
-                models.V2StreamSession.opened_at < current_opened_at,
-            ).order_by(models.V2StreamSession.opened_at.desc()).limit(1)
-        )).scalar_one_or_none()
+                models.V2StreamSession.opened_at <= current_opened_at,
+            ).order_by(models.V2StreamSession.opened_at.desc()).limit(SESSION_LOOKBACK)
+        )).all()
+        starts = broadcast_starts([(opened_at, closed_at) for opened_at, closed_at in sessions])
+        current_start = starts[0] if starts else current_opened_at
+        previous_start = starts[1] if len(starts) > 1 else None
 
         attendance = (await self.db.execute(
             select(models.V2ViewerAttendance).where(
@@ -515,7 +519,7 @@ class ChatService:
             await self.db.commit()
             return {"status": "checked", "streak": 1, "total": 1, "is_new": True}
 
-        if attendance.last_attendance_at == current_opened_at:
+        if attendance.last_attendance_at >= current_start:
             return {
                 "status": "already_checked",
                 "streak": attendance.streak_count,
@@ -523,7 +527,7 @@ class ChatService:
                 "is_new": False,
             }
 
-        if previous_session and attendance.last_attendance_at == previous_session.opened_at:
+        if previous_start and attendance.last_attendance_at >= previous_start:
             attendance.streak_count += 1
         else:
             attendance.streak_count = 1
@@ -723,6 +727,7 @@ class ChatService:
                 )
                 self.db.add(v2_session)
                 await self.db.flush()
+                await close_replaced_sessions(self.db, v2_session, live_state)
 
             if not live_state:
                 live_state = models.V2ChannelLiveState(channel_id=v2_channel.id)

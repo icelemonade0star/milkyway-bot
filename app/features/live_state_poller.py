@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_, select, update
 
 import app.core.config as config
 from app.db import models
+from app.features.broadcast_sessions import close_replaced_sessions
 from app.platforms.constants import PLATFORM_CHZZK
 from app.platforms.registry import get_live_provider
 from app.redis.redis_service import RedisChannelKey, RedisConfigService, redis_client
@@ -212,9 +213,8 @@ class LiveStatePoller:
             existing.thumbnail_url = live_status.thumbnail_url
             existing.raw_live_response = live_status.raw or {}
 
-        await self._close_other_v2_sessions(db, channel.id, existing.id)
-
         live_state = await db.get(models.V2ChannelLiveState, channel.id)
+        await close_replaced_sessions(db, existing, live_state)
         previous_status = live_state.status if live_state else None
         previous_session_id = live_state.current_stream_session_id if live_state else None
         if not live_state:
@@ -229,7 +229,7 @@ class LiveStatePoller:
     async def _mark_closed(self, db, channel: models.V2Channel, raw_status: dict | None):
         now = datetime.now(timezone.utc)
 
-        await self._close_other_v2_sessions(db, channel.id, keep_session_id=None, closed_at=now)
+        await self._close_open_sessions(db, channel.id, now)
 
         live_state = await db.get(models.V2ChannelLiveState, channel.id)
         if not live_state:
@@ -249,18 +249,15 @@ class LiveStatePoller:
         live_state.last_checked_at = datetime.now(timezone.utc)
         live_state.raw_status = raw_status
 
-    async def _close_other_v2_sessions(self, db, channel_id, keep_session_id=None, closed_at=None):
-        now = closed_at or datetime.now(timezone.utc)
+    async def _close_open_sessions(self, db, channel_id, closed_at: datetime):
         stmt = select(models.V2StreamSession).where(
             models.V2StreamSession.channel_id == channel_id,
             models.V2StreamSession.closed_at.is_(None),
         )
-        if keep_session_id:
-            stmt = stmt.where(models.V2StreamSession.id != keep_session_id)
 
         sessions = (await db.execute(stmt)).scalars().all()
         for session in sessions:
-            session.closed_at = now
+            session.closed_at = closed_at
 
     async def _cache_live_status(self, channel: models.V2Channel, value, *, is_open: bool):
         redis_channel = RedisChannelKey(
