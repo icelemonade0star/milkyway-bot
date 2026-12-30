@@ -283,3 +283,38 @@ class V2LiveNotificationDelivery(Base):
         CheckConstraint("delivery_status IN ('pending', 'success', 'failed')", name="chk_v2_live_notification_deliveries_status"),
         Index("idx_v2_live_notification_deliveries_stream_session_id", "stream_session_id"),
     )
+
+
+class V2YouTubeNotification(Base):
+    __tablename__ = "v2_youtube_notifications"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    channel_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("v2_channels.id", ondelete="CASCADE"), nullable=False)
+    youtube_channel_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    youtube_channel_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    uploads_playlist_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    discord_channel_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    mention: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 비어 있으면 기본 문구를 쓴다.
+    message: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("TRUE"))
+    # 등록하거나 다시 켠 시각. 이전에 공개된 영상은 알리지 않는다.
+    notify_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("channel_id", "youtube_channel_id", name="unique_v2_youtube_notification"),
+    )
+
+
+class V2YouTubeNotificationDelivery(Base):
+    __tablename__ = "v2_youtube_notification_deliveries"
+
+    notification_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("v2_youtube_notifications.id", ondelete="CASCADE"), primary_key=True)
+    video_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'success', 'failed', 'skipped')", name="chk_v2_youtube_delivery_status"),
+    )
