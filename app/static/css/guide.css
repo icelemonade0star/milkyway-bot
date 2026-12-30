@@ -64,8 +64,9 @@ td { color: var(--guide-muted); }
 td:first-child { color: var(--guide-text); min-width: 130px; }
 td:last-child { min-width: 70px; }
 tbody tr:last-child td { border-bottom: 0; }
-.guide-footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--guide-line); margin-top: 44px; padding-top: 20px; font-size: 12px; color: #929b95; }
+.guide-footer { display: flex; flex-wrap: wrap; gap: 8px 20px; border-top: 1px solid var(--guide-line); margin-top: 44px; padding-top: 20px; font-size: 12px; color: #929b95; }
 .guide-footer a { color: var(--guide-muted); text-decoration: none; }
+.guide-footer span { margin-left: auto; }
 @media (max-width: 900px) {
     .guide-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 28px; }
     .guide-cards { grid-template-columns: 1fr; }

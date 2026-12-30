@@ -90,6 +90,9 @@ SSH_PASSWORD=ssh_password
 CLIENT_SECRET=your_chzzk_client_secret
 OPENAPI_BASE=https://openapi.chzzk.naver.com
 PUBLIC_SITE_URL=https://milkywaybot.cloud
+# 약관·처리방침에 표시할 운영자 이름과 문의 이메일. 실제 값은 .env에만 적고 커밋하지 않습니다.
+POLICY_OPERATOR_NAME=
+POLICY_CONTACT_EMAIL=
 # 로컬 HTTP 테스트 시 false, 운영 HTTPS 환경에서는 true 권장
 DASHBOARD_COOKIE_SECURE=true
 
