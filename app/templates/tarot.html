@@ -83,6 +83,17 @@
       <button class="ghost" id="again">다시 섞기</button>
       <button id="reveal" class="primary">모두 공개</button>
     </div>
+    <div id="prompt" class="paper" hidden>
+      <h3>AI에게 해석 맡기기</h3>
+      <label for="question">보고 싶은 운세</label>
+      <textarea id="question" rows="2" maxlength="200" placeholder="예: 이번 달 연애운이 궁금해요" autocomplete="off"></textarea>
+      <div class="copies">
+        <button type="button" class="primary" id="copyAll">전체 복사</button>
+        <button type="button" id="copyCards">카드만 복사</button>
+      </div>
+      <p id="copyStatus" role="status"></p>
+      <textarea id="copyText" rows="8" readonly aria-label="복사할 내용" hidden></textarea>
+    </div>
   </section>
 
   <p id="error" role="alert" hidden></p>

@@ -260,7 +260,7 @@ def test_public_table_only_serves_published_versions(client):
     session = client.cookies.get("dashboard_session")
     client.cookies.clear()
     page = client.get("/tarot")
-    assert page.context["deck"] == [{"id": "major-00", "name": "바보", "version": 2}]
+    assert page.context["deck"] == [{"id": "major-00", "name": "바보", "english": "THE FOOL", "version": 2}]
     assert client.get("/operator").status_code == 401
     assert client.get(art).status_code == 404
     assert client.get(art, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code == 404
@@ -311,6 +311,56 @@ def test_browser_partial_deck_without_cover(client, browser):
         page.locator("#next").click()
         page.locator("#reveal").click()
         expect(page.locator(".draw.open")).to_contain_text("바보")
+
+
+def test_browser_copies_reading_prompt(client, browser):
+    publish(client, ["major-00", "major-17"])
+    with open_table(browser, client, []) as page:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=SITE)
+        # 첫 카드는 정방향, 두 번째 카드는 역방향으로 고정한다.
+        page.add_init_script("""(() => {
+            const values = [0.99, 0.9, 0.1];
+            window.fixDraw = () => { Math.random = () => values.shift() ?? 0.9; };
+        })()""")
+        page.goto(SITE + "/tarot")
+        page.locator("#amount").fill("2")
+        page.evaluate("fixDraw()")
+        page.locator("#shuffle").click()
+        # 번호순이 아닌 고른 순서대로 적히는지 확인한다.
+        page.get_by_role("button", name="2번 카드", exact=True).click()
+        page.get_by_role("button", name="1번 카드", exact=True).click()
+        page.locator("#next").click()
+        panel = page.locator("#prompt")
+        page.locator(".draw").first.click()
+        expect(page.locator(".hidden-card")).to_have_count(1)
+        expect(panel).to_be_hidden()
+        page.locator(".draw").last.click()
+        expect(panel).to_be_visible()
+
+        page.get_by_label("보고 싶은 운세").fill(" 이번 달\n연애운 ")
+        reading = ("[새 리딩]\n보고 싶은 운세: 이번 달 연애운\n뽑은 카드:\n"
+                   "1. 별 (THE STAR) / 역방향\n2. 바보 (THE FOOL) / 정방향")
+        status = page.locator("#copyStatus")
+        page.get_by_role("button", name="카드만 복사").click()
+        expect(status).to_contain_text("복사했어요")
+        assert page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n") == reading
+        page.get_by_role("button", name="전체 복사").click()
+        expect(status).to_contain_text("복사했어요")
+        full = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")
+        assert full.startswith("당신은 타로 마스터입니다.") and full.endswith("\n\n" + reading)
+
+        page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error()); }")
+        page.get_by_role("button", name="카드만 복사").click()
+        expect(page.get_by_label("복사할 내용")).to_have_value(reading)
+        assert page.evaluate("getSelection().toString()") == reading
+
+        page.locator("#again").click()
+        page.locator("#random").click()
+        page.locator("#next").click()
+        expect(panel).to_be_hidden()
+        page.locator("#reveal").click()
+        expect(page.get_by_label("보고 싶은 운세")).to_have_value("")
+        expect(page.get_by_label("복사할 내용")).to_be_hidden()
 
 
 def test_browser_draw_and_reveal(client, browser):

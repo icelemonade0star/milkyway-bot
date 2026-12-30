@@ -9,9 +9,9 @@
 }
 * { box-sizing:border-box; min-width:0 }
 [hidden] { display:none !important }
-h1,h2,p,ol,fieldset { margin:0; padding:0; border:0 }
+h1,h2,h3,p,ol,fieldset { margin:0; padding:0; border:0 }
 body { margin:0; min-height:100dvh; background:#1d1754; color:var(--cream); font:16px/1.55 var(--body); overflow-x:clip; word-break:keep-all }
-button,input { font:inherit; color:inherit }
+button,input,textarea { font:inherit; color:inherit }
 button { cursor:pointer; border:0; background:none; padding:0; -webkit-tap-highlight-color:transparent }
 button:disabled { cursor:default }
 :focus-visible { outline:3px solid var(--glow); outline-offset:3px }
@@ -156,6 +156,16 @@ legend { padding:0; margin-bottom:8px; font-size:15px; color:var(--muted) }
 .actions { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px }
 .actions .ghost { min-height:50px; padding:0 22px; border-radius:14px }
 #reveal { background:var(--cream); color:var(--ink); min-height:50px; box-shadow:inset 0 0 0 3px var(--cream),inset 0 0 0 4px var(--gold),0 6px 20px #0c083066 }
+#prompt { width:min(100%,560px); border-radius:22px; padding:24px 26px; display:grid; gap:10px }
+#prompt::before { border-radius:16px }
+#prompt h3 { font:700 20px/1.35 var(--title) }
+#prompt label,#copyStatus { font-size:15px; color:var(--muted) }
+#prompt textarea { position:relative; width:100%; padding:10px 14px; border:0; border-radius:12px; background:#f5e2bf; resize:vertical }
+#prompt textarea::placeholder { color:var(--muted); opacity:1 }
+.copies { position:relative; display:grid; grid-template-columns:1fr 1fr; gap:8px }
+.copies .primary { padding:0 12px }
+#copyCards { min-height:54px; border-radius:14px; background:#f5e2bf; box-shadow:inset 0 0 0 1px var(--gold) }
+#copyCards:hover { background:#eed5a5 }
 
 /* 확대 */
 #zoom { border:0; padding:0; background:none; color:var(--cream); text-align:center; width:100vw; max-width:none; height:100dvh; max-height:none }
