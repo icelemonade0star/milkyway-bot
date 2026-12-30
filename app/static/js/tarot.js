@@ -342,7 +342,45 @@ function refreshReading() {
     const remaining = byId("spread").querySelectorAll(".hidden-card").length;
     byId("instruction").textContent = remaining ? "카드를 눌러 한 장씩 공개하세요" : "카드를 누르면 크게 볼 수 있어요";
     byId("reveal").hidden = !remaining;
+    byId("prompt").hidden = remaining > 0;
 }
+
+const GUIDE = `당신은 타로 마스터입니다.
+제공된 질문과 타로카드를 라이더 웨이트 체계에 따라 해석해 주세요.
+카드의 정방향·역방향과 뽑은 순서를 반영하고, 제공되지 않은 카드는 추가하지 마세요.
+각각의 새로운 리딩은 독립적으로 해석하고, 해석이 끝나면 다음 질문을 받아 주세요.
+보고 싶은 운세가 비어 있으면 해석하기 전에 먼저 물어봐 주세요.`;
+
+function readingText() {
+    const question = byId("question").value.trim().replace(/\s+/g, " ");
+    const drawn = selected.map((index, i) => {
+        const {card, inverted} = order[index];
+        return `${i + 1}. ${card.name} (${card.english}) / ${inverted ? "역방향" : "정방향"}`;
+    });
+    return ["[새 리딩]", `보고 싶은 운세: ${question}`, "뽑은 카드:", ...drawn].join("\n");
+}
+
+function clearCopied() {
+    byId("copyStatus").textContent = "이어서 볼 때는 같은 대화에 카드만 붙여 넣으세요.";
+    byId("copyText").hidden = true;
+}
+
+async function copyPrompt(text) {
+    clearCopied();
+    try {
+        await navigator.clipboard.writeText(text);
+        byId("copyStatus").textContent = "복사했어요. AI 대화창에 붙여 넣으세요.";
+    } catch {
+        // 브라우저가 자동 복사를 막으면 직접 복사할 수 있게 내용을 선택해 둔다.
+        byId("copyStatus").textContent = "자동으로 복사하지 못했어요. 아래 내용을 직접 복사해 주세요.";
+        byId("copyText").value = text;
+        byId("copyText").hidden = false;
+        byId("copyText").select();
+    }
+}
+byId("copyAll").onclick = () => copyPrompt(GUIDE + "\n\n" + readingText());
+byId("copyCards").onclick = () => copyPrompt(readingText());
+byId("question").oninput = clearCopied;
 
 function label(target, {card, inverted}) {
     target.replaceChildren(card.name);
@@ -431,6 +469,8 @@ byId("next").onclick = () => {
         return button;
     }));
     byId("reveal").disabled = false;
+    byId("question").value = "";
+    clearCopied();
     show("reading");
     refreshReading();
 };

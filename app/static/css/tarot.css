@@ -9,9 +9,9 @@
 }
 * { box-sizing:border-box; min-width:0 }
 [hidden] { display:none !important }
-h1,h2,p,ol,fieldset { margin:0; padding:0; border:0 }
+h1,h2,h3,p,ol,fieldset { margin:0; padding:0; border:0 }
 body { margin:0; min-height:100dvh; background:#1d1754; color:var(--cream); font:16px/1.55 var(--body); overflow-x:clip; word-break:keep-all }
-button,input { font:inherit; color:inherit }
+button,input,textarea { font:inherit; color:inherit }
 button { cursor:pointer; border:0; background:none; padding:0; -webkit-tap-highlight-color:transparent }
 button:disabled { cursor:default }
 :focus-visible { outline:3px solid var(--glow); outline-offset:3px }
@@ -156,6 +156,17 @@ legend { padding:0; margin-bottom:8px; font-size:15px; color:var(--muted) }
 .actions { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px }
 .actions .ghost { min-height:50px; padding:0 22px; border-radius:14px }
 #reveal { background:var(--cream); color:var(--ink); min-height:50px; box-shadow:inset 0 0 0 3px var(--cream),inset 0 0 0 4px var(--gold),0 6px 20px #0c083066 }
+#prompt { width:min(100%,720px); border-radius:18px; padding:16px 20px; display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:8px }
+#prompt::before { inset:6px; border-radius:12px }
+#prompt h3,#copyStatus,#copyText { grid-column:1/-1 }
+#prompt h3 { font:700 16px/1.3 var(--title) }
+#copyStatus { font-size:13px; color:var(--muted) }
+#prompt textarea { position:relative; width:100%; padding:10px 14px; border:0; border-radius:12px; background:#f5e2bf; resize:vertical }
+#prompt textarea::placeholder { color:var(--muted); opacity:1 }
+#prompt #question { height:44px; resize:none; overflow:hidden; white-space:nowrap }
+#prompt button { position:relative; min-height:44px; padding:0 16px; border-radius:12px; font-size:15px }
+#copyCards { background:#f5e2bf; box-shadow:inset 0 0 0 1px var(--gold) }
+#copyCards:hover { background:#eed5a5 }
 
 /* 확대 */
 #zoom { border:0; padding:0; background:none; color:var(--cream); text-align:center; width:100vw; max-width:none; height:100dvh; max-height:none }
@@ -188,6 +199,8 @@ legend { padding:0; margin-bottom:8px; font-size:15px; color:var(--muted) }
   #options { padding:22px; gap:14px; text-align:left; order:1 }
 }
 @media (max-width:600px) {
+  #prompt { grid-template-columns:1fr 1fr; padding:14px 16px }
+  #prompt #question { grid-column:1/-1 }
   :root { --bar:62px }
   #near { height:20dvh }
   .quick { gap:0 } .quick button { min-width:38px; font-size:15px }

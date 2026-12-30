@@ -30,7 +30,7 @@ visible = (cards.c.active, cards.c.image.is_not(None), published)
 async def table(request: Request, db: Database):
     items = {}
     if config.OPERATOR_CHANNEL_IDS:
-        rows = await db.execute(select(cards.c.id, cards.c.name, cards.c.version).where(*visible))
+        rows = await db.execute(select(cards.c.id, cards.c.name, cards.c.english, cards.c.version).where(*visible))
         items = {row.id: dict(row) for row in rows.mappings() if row.id in ASSETS}
     return templates.TemplateResponse(
         request=request, name="tarot.html", headers=HEADERS,
