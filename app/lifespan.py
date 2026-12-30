@@ -15,6 +15,7 @@ from app.features.chat.session_manager import session_manager
 from app.features.chat_overlay.overlay_manager import overlay_manager
 from app.features.chat.session_watchdog import SessionWatchdog
 from app.features.discord_bot.main import bot, discord_token, start_discord_bot
+from app.features.attendance_cleanup import AttendanceCleanup
 from app.features.live_state_poller import LiveStatePoller
 from app.features.drawing_donation.cleanup import DrawingDonationCleanup
 
@@ -63,6 +64,9 @@ async def lifespan(app: FastAPI):
     drawing_cleanup = DrawingDonationCleanup(session_factory)
     drawing_cleanup_task = asyncio.create_task(drawing_cleanup.run())
 
+    # 1년 넘게 출석하지 않은 시청자의 기록 정리 (즉시 한 번 실행한 뒤 하루마다 반복)
+    attendance_cleanup_task = asyncio.create_task(AttendanceCleanup(session_factory).run())
+
     # 디스코드 봇 백그라운드 실행
     discord_task = None
     if discord_token:
@@ -85,6 +89,11 @@ async def lifespan(app: FastAPI):
     drawing_cleanup_task.cancel()
     try:
         await drawing_cleanup_task
+    except asyncio.CancelledError:
+        pass
+    attendance_cleanup_task.cancel()
+    try:
+        await attendance_cleanup_task
     except asyncio.CancelledError:
         pass
     live_state_poller.stop()
