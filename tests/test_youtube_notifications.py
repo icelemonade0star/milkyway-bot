@@ -136,12 +136,15 @@ def test_only_new_watchable_videos_are_sent_once(postgres_url, youtube, discord_
             assert message == "<@&987654321098765432> 새 영상! @\u200beveryone 채널 - second"
             embed = discord_send.await_args.args[2]
             assert embed.author.icon_url == "https://example.com/me.jpg"
-            assert "1:02:03" in [field.value for field in embed.fields]
+            uploaded = int((NOW - timedelta(minutes=5)).timestamp())
+            assert embed.description == f"<t:{uploaded}:f> · 1:02:03"
             assert allowed.everyone is False and [role.id for role in allowed.roles] == [987654321098765432]
 
             # 등록 전에 예약한 최초 공개도 시작하면 알리고, 끝난 뒤에는 다시 알리지 않는다.
             youtube.add("premiere", NOW - timedelta(days=5), "live", NOW - timedelta(minutes=1))
             assert await poller.poll_once() == 1
+            started = int((NOW - timedelta(minutes=1)).timestamp())
+            assert discord_send.await_args.args[2].description == f"🔴 라이브 · <t:{started}:f>"
             youtube.add("premiere", NOW - timedelta(days=5), "none", NOW - timedelta(minutes=1))
             assert await poller.poll_once() == 0
             assert sent_titles(discord_send) == ["first", "second", "premiere"]

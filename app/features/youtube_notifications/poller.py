@@ -52,20 +52,20 @@ def build_message(notification: V2YouTubeNotification, video: YouTubeVideo, chan
     everyone = mention in {"@everyone", "@here"}
     roles = [discord.Object(int(mention[3:-1]))] if mention and not everyone else False
 
+    # 디스코드가 보는 사람의 언어와 시간대에 맞춰 날짜와 시각을 표시한다.
+    details = [discord.utils.format_dt(video.available_at, "f")]
+    if live:
+        details.insert(0, "🔴 라이브")
+    elif video.duration:
+        details.append(video.duration)
     embed = discord.Embed(
         title=video.title[:256], url=f"https://www.youtube.com/watch?v={video.id}", color=0xFF0000,
-        description="🔴 지금 유튜브에서 시청할 수 있어요!" if live else "▶️ 지금 바로 새 영상을 확인해보세요!",
+        description=" · ".join(details),
     )
     embed.set_author(
         name=name[:256], url=f"https://www.youtube.com/channel/{notification.youtube_channel_id}", icon_url=image_url,
     )
-    embed.set_thumbnail(url=image_url)
-    # 디스코드가 보는 사람의 시간대에 맞춰 '5분 전'처럼 표시한다.
-    embed.add_field(name="시작" if live else "공개", value=discord.utils.format_dt(video.available_at, "R"))
-    if video.duration and not live:
-        embed.add_field(name="길이", value=video.duration)
     embed.set_image(url=video.thumbnail_url)
-    embed.set_footer(text="YouTube 알림 · Milkyway Bot")
     return f"{mention or ''} {text}".strip(), embed, discord.AllowedMentions(everyone=everyone, roles=roles, users=False)
 
 
