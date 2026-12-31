@@ -17,6 +17,8 @@ from app.features.youtube_notifications.client import YouTubeApiError, YouTubeCh
 logger = logging.getLogger("YouTubeNotificationPoller")
 
 CHECK_INTERVAL = timedelta(minutes=30)
+# 정각과 30분에 공개되는 영상이 많아, API에 반영될 시간을 두고 확인한다.
+CHECK_DELAY = timedelta(minutes=2)
 # 봇이 오래 멈췄거나 쉬던 채널이 다시 켜져도 지난 영상을 한꺼번에 알리지 않는다.
 MAX_VIDEO_AGE = timedelta(hours=24)
 # 전송 중에 프로세스가 끝난 기록은 이 시간이 지나면 다시 시도한다.
@@ -25,9 +27,9 @@ UNFINISHED = ("pending", "failed")
 
 
 def seconds_until_next_check(now: datetime) -> float:
-    """다음 정각 또는 30분까지 남은 시간."""
+    """다음 확인 시각(매시 2분 또는 32분)까지 남은 시간."""
     interval = CHECK_INTERVAL.total_seconds()
-    return interval - now.timestamp() % interval
+    return interval - (now - CHECK_DELAY).timestamp() % interval
 
 
 DEFAULT_MESSAGE = "[채널명] 유튜브에 새 영상이 올라왔습니다!"
@@ -52,18 +54,19 @@ def build_message(notification: V2YouTubeNotification, video: YouTubeVideo, chan
     everyone = mention in {"@everyone", "@here"}
     roles = [discord.Object(int(mention[3:-1]))] if mention and not everyone else False
 
+    # 디스코드가 보는 사람의 언어와 시간대에 맞춰 날짜와 시각을 표시한다.
+    details = [discord.utils.format_dt(video.available_at, "f")]
+    if live:
+        details.insert(0, "🔴 라이브")
+    elif video.duration:
+        details.append(video.duration)
     embed = discord.Embed(
         title=video.title[:256], url=f"https://www.youtube.com/watch?v={video.id}", color=0xFF0000,
-        description="🔴 지금 유튜브에서 시청할 수 있어요!" if live else "▶️ 지금 바로 새 영상을 확인해보세요!",
+        description=" · ".join(details),
     )
     embed.set_author(
         name=name[:256], url=f"https://www.youtube.com/channel/{notification.youtube_channel_id}", icon_url=image_url,
     )
-    embed.set_thumbnail(url=image_url)
-    # 디스코드가 보는 사람의 시간대에 맞춰 '5분 전'처럼 표시한다.
-    embed.add_field(name="시작" if live else "공개", value=discord.utils.format_dt(video.available_at, "R"))
-    if video.duration and not live:
-        embed.add_field(name="길이", value=video.duration)
     embed.set_image(url=video.thumbnail_url)
     embed.set_footer(text="YouTube 알림 · Milkyway Bot")
     return f"{mention or ''} {text}".strip(), embed, discord.AllowedMentions(everyone=everyone, roles=roles, users=False)
@@ -76,7 +79,7 @@ class YouTubeNotificationPoller:
         self.discord = DiscordService()
 
     async def run(self):
-        logger.info("유튜브 알림 확인 시작: 매시 정각과 30분")
+        logger.info("유튜브 알림 확인 시작: 매시 2분과 32분")
         while True:
             await asyncio.sleep(seconds_until_next_check(datetime.now(timezone.utc)))
             while not bot.is_ready():
