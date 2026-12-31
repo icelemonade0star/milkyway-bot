@@ -110,12 +110,12 @@ def test_channel_reference(value, expected):
     assert parse_channel_reference(value) == expected
 
 
-def test_checks_run_on_the_hour_and_half_hour():
+def test_checks_run_two_minutes_after_the_hour_and_half_hour():
     start = datetime(2026, 1, 1, 9, 10, tzinfo=timezone.utc)
-    assert seconds_until_next_check(start) == 20 * 60
-    assert seconds_until_next_check(start.replace(minute=59, second=30)) == 30
-    # 정각에 확인을 마쳤으면 같은 시각을 다시 확인하지 않는다.
-    assert seconds_until_next_check(start.replace(minute=30)) == 30 * 60
+    assert seconds_until_next_check(start) == 22 * 60
+    assert seconds_until_next_check(start.replace(minute=1, second=30)) == 30
+    # 확인을 마친 직후에는 같은 시각을 다시 확인하지 않는다.
+    assert seconds_until_next_check(start.replace(minute=32)) == 30 * 60
 
 
 def test_only_new_watchable_videos_are_sent_once(postgres_url, youtube, discord_send):  # noqa: F811
@@ -136,12 +136,15 @@ def test_only_new_watchable_videos_are_sent_once(postgres_url, youtube, discord_
             assert message == "<@&987654321098765432> 새 영상! @\u200beveryone 채널 - second"
             embed = discord_send.await_args.args[2]
             assert embed.author.icon_url == "https://example.com/me.jpg"
-            assert "1:02:03" in [field.value for field in embed.fields]
+            uploaded = int((NOW - timedelta(minutes=5)).timestamp())
+            assert embed.description == f"<t:{uploaded}:f> · 1:02:03"
             assert allowed.everyone is False and [role.id for role in allowed.roles] == [987654321098765432]
 
             # 등록 전에 예약한 최초 공개도 시작하면 알리고, 끝난 뒤에는 다시 알리지 않는다.
             youtube.add("premiere", NOW - timedelta(days=5), "live", NOW - timedelta(minutes=1))
             assert await poller.poll_once() == 1
+            started = int((NOW - timedelta(minutes=1)).timestamp())
+            assert discord_send.await_args.args[2].description == f"🔴 라이브 · <t:{started}:f>"
             youtube.add("premiere", NOW - timedelta(days=5), "none", NOW - timedelta(minutes=1))
             assert await poller.poll_once() == 0
             assert sent_titles(discord_send) == ["first", "second", "premiere"]
