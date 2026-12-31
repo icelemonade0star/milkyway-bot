@@ -66,6 +66,7 @@ def build_message(notification: V2YouTubeNotification, video: YouTubeVideo, chan
         name=name[:256], url=f"https://www.youtube.com/channel/{notification.youtube_channel_id}", icon_url=image_url,
     )
     embed.set_image(url=video.thumbnail_url)
+    embed.set_footer(text="YouTube 알림 · Milkyway Bot")
     return f"{mention or ''} {text}".strip(), embed, discord.AllowedMentions(everyone=everyone, roles=roles, users=False)
 
 
