@@ -9,65 +9,70 @@
     <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
 <body>
+    {% set live_notification = dashboard.notification if dashboard.notification and dashboard.notification.is_active else none %}
+    {% set prefix = dashboard.config.command_prefix if dashboard.config else "!" %}
     <header>
         <div class="topbar">
             <div>
                 <h1>Milkyway Bot 대시보드</h1>
                 <div class="channel">{{ dashboard.auth.channel_name }} · {{ dashboard.auth.channel_id }}</div>
             </div>
-            <div class="top-actions">
-                <a class="logout" href="/auth/dashboard/overlay">채팅 오버레이</a>
-                <a class="logout" href="/auth/dashboard/drawing">그림 도네이션</a>
-                <a class="logout" href="/tarot" target="_blank" rel="noopener">타로 뽑기</a>
-                {% if is_operator %}<a class="logout" href="/operator">운영자 메뉴</a>{% endif %}
-                <a class="logout" href="/auth/dashboard/logout">로그아웃</a>
-            </div>
+            <a class="logout" href="/auth/dashboard/logout">로그아웃</a>
         </div>
     </header>
 
-    <main>
-        {% if restored %}
-        <p role="status"><strong>장기 미방송으로 중단된 봇을 다시 활성화했습니다.</strong> 채팅 연결을 다시 시도합니다.</p>
-        {% endif %}
-        <section class="summary">
-            <article class="panel">
-                <div class="panel-head">
-                    <h2>채널 설정</h2>
-                    <span class="badge {{ 'ok' if not dashboard.config or dashboard.config.is_active else '' }}">{{ "활성" if not dashboard.config or dashboard.config.is_active else "비활성" }}</span>
-                </div>
-                <div class="panel-body">
-                    <dl class="meta">
-                        <dt>명령어 접두사</dt>
-                        <dd>{{ dashboard.config.command_prefix if dashboard.config else "!" }}</dd>
-                        <dt>디스코드 알림</dt>
-                        <dd>{{ "활성" if dashboard.notification and dashboard.notification.is_active else "미설정" }}</dd>
-                        <dt>디스코드 채널</dt>
-                        <dd>{{ dashboard.notification.destination_channel_id if dashboard.notification and dashboard.notification.is_active else "-" }}</dd>
-                    </dl>
-                    {% include "idle_policy.html" %}
-                </div>
-            </article>
+    <div class="layout">
+        <nav class="menu" aria-label="대시보드 메뉴">
+            <p class="menu-label">채널 관리</p>
+            <a href="#home">홈</a>
+            <a href="#chat">채팅 관리</a>
+            <a href="#notifications">알림</a>
+            <p class="menu-label">방송 화면</p>
+            <a href="/auth/dashboard/overlay">채팅·타이머 오버레이</a>
+            <a href="/auth/dashboard/drawing">그림 도네이션</a>
+            <p class="menu-label">더보기</p>
+            <a href="/guide">사용 가이드</a>
+            {% if is_operator %}<a href="/operator">운영자 메뉴</a>{% endif %}
+        </nav>
 
-            <article class="panel">
-                <div class="panel-head">
-                    <h2>출석 요약</h2>
+        <main>
+            {% if restored %}
+            <p class="notice" role="status"><strong>장기 미방송으로 중단된 봇을 다시 활성화했습니다.</strong> 채팅 연결을 다시 시도합니다.</p>
+            {% endif %}
+            <section class="view" id="home" aria-labelledby="homeTitle">
+                <div class="view-head">
+                    <h2 id="homeTitle">홈</h2>
+                    <p>채널 상태를 확인하고 설정할 메뉴를 고르세요.</p>
                 </div>
-                <div class="panel-body">
-                    <dl class="meta">
-                        <dt>출석 유저</dt>
-                        <dd>{{ dashboard.stats.attendance_users }}명</dd>
-                        <dt>누적 출석</dt>
-                        <dd>{{ dashboard.stats.attendance_total }}회</dd>
-                    </dl>
+                <div class="tiles">
+                    <a class="tile" href="#commands"><span>명령어</span><strong>{{ dashboard.commands|length }}개</strong></a>
+                    <a class="tile" href="#attendance"><span>출석 유저</span><strong>{{ dashboard.stats.attendance_users }}명</strong><small>누적 {{ dashboard.stats.attendance_total }}회</small></a>
+                    <a class="tile" href="#greetings"><span>인사말</span><strong>{{ dashboard.greetings|length }}개</strong></a>
+                    <a class="tile" href="#notifications"><span>디스코드 방송 알림</span><strong>{{ "활성" if live_notification else "미설정" }}</strong>{% if youtube_enabled %}<small>유튜브 {{ youtube_notifications|length }} / {{ limits.max_youtube_notifications }}개</small>{% endif %}</a>
                 </div>
-            </article>
-        </section>
-
-        <section class="grid">
-            <article class="panel wide">
+                <article class="panel">
+                    <div class="panel-head">
+                        <h3>채널 설정</h3>
+                        <span class="badge {{ 'ok' if not dashboard.config or dashboard.config.is_active else '' }}">{{ "활성" if not dashboard.config or dashboard.config.is_active else "비활성" }}</span>
+                    </div>
+                    <div class="panel-body">
+                        <dl class="meta">
+                            <dt>명령어 접두사</dt>
+                            <dd>{{ prefix }}</dd>
+                        </dl>
+                        {% include "idle_policy.html" %}
+                    </div>
+                </article>
+            </section>
+            <section class="view" id="chat" aria-labelledby="chatTitle">
+                <div class="view-head">
+                    <h2 id="chatTitle">채팅 관리</h2>
+                    <p>명령어, 출석, 인사말처럼 봇이 채팅에서 답하는 내용을 관리합니다.</p>
+                </div>
+            <article class="panel" id="commands">
                 <div class="panel-head">
                     <div class="panel-title">
-                        <h2>명령어</h2>
+                        <h3>명령어</h3>
                         <div class="token-help">
                             <span>구분자: |</span>
                             <span>치환자: [닉네임]</span>
@@ -85,7 +90,7 @@
                     </form>
 
                     {% if dashboard.commands %}
-                    <table class="compact-table">
+                    <table class="stack-table">
                         <thead>
                             <tr>
                                 <th style="width: 24%;">명령어</th>
@@ -99,9 +104,9 @@
                             {% for command in dashboard.commands %}
                             <tr data-resource="commands" data-command-type="text" data-key="{{ command.command }}">
                                 <td>{{ command.command }}</td>
-                                <td><textarea name="response" title="구분자(|)로 나눈 각 응답 항목은 {{ limits.max_chat_response_chars }}자 이하여야 합니다.">{{ command.response }}</textarea></td>
-                                <td><input name="cooldown_seconds" type="number" min="0" max="86400" step="1" value="{{ command.cooldown_seconds }}"></td>
-                                <td>
+                                <td data-label="응답"><textarea name="response" title="구분자(|)로 나눈 각 응답 항목은 {{ limits.max_chat_response_chars }}자 이하여야 합니다.">{{ command.response }}</textarea></td>
+                                <td data-label="쿨타임(초)"><input name="cooldown_seconds" type="number" min="0" max="86400" step="1" value="{{ command.cooldown_seconds }}"></td>
+                                <td data-label="상태">
                                     <label class="status-toggle">
                                         <input name="is_active" type="checkbox" {% if command.is_active %}checked{% endif %}>
                                         <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
@@ -124,10 +129,10 @@
                 </div>
             </article>
 
-            <article class="panel wide">
+            <article class="panel" id="attendance">
                 <div class="panel-head">
                     <div class="panel-title">
-                        <h2>출석 명령어</h2>
+                        <h3>출석 명령어</h3>
                         <div class="token-help">
                             <span>구분자: |</span>
                             <span>치환자: [닉네임], [출석일], [연속출석일]</span>
@@ -137,7 +142,7 @@
                 </div>
                 <div class="panel-body">
                     {% if dashboard.attendance_command %}
-                    <table>
+                    <table class="stack-table">
                         <thead>
                             <tr>
                                 <th style="width: 16%;">명령어</th>
@@ -152,11 +157,11 @@
                         <tbody>
                             <tr data-resource="commands" data-status-resource="attendance-command" data-command-type="attendance" data-key="{{ dashboard.attendance_command.command }}">
                                 <td>{{ dashboard.attendance_command.command }}</td>
-                                <td><textarea name="checked_response" title="출석 성공 응답입니다.">{{ dashboard.attendance_responses.checked }}</textarea></td>
-                                <td><textarea name="already_checked_response" title="이미 출석한 경우의 응답입니다.">{{ dashboard.attendance_responses.already_checked }}</textarea></td>
-                                <td><textarea name="not_streaming_response" title="방송 중이 아닌 경우의 응답입니다.">{{ dashboard.attendance_responses.not_streaming }}</textarea></td>
-                                <td><input name="cooldown_seconds" type="number" min="0" max="86400" step="1" value="{{ dashboard.attendance_command.cooldown_seconds }}"></td>
-                                <td>
+                                <td data-label="출석"><textarea name="checked_response" title="출석 성공 응답입니다.">{{ dashboard.attendance_responses.checked }}</textarea></td>
+                                <td data-label="중복출석"><textarea name="already_checked_response" title="이미 출석한 경우의 응답입니다.">{{ dashboard.attendance_responses.already_checked }}</textarea></td>
+                                <td data-label="방송 중 아님"><textarea name="not_streaming_response" title="방송 중이 아닌 경우의 응답입니다.">{{ dashboard.attendance_responses.not_streaming }}</textarea></td>
+                                <td data-label="쿨타임(초)"><input name="cooldown_seconds" type="number" min="0" max="86400" step="1" value="{{ dashboard.attendance_command.cooldown_seconds }}"></td>
+                                <td data-label="상태">
                                     <label class="status-toggle">
                                         <input name="is_active" type="checkbox" {% if dashboard.attendance_command.is_active %}checked{% endif %}>
                                         <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
@@ -187,10 +192,10 @@
                 </div>
             </article>
 
-            <article class="panel wide">
+            <article class="panel" id="greetings">
                 <div class="panel-head">
                     <div class="panel-title">
-                        <h2>인사말</h2>
+                        <h3>인사말</h3>
                         <div class="token-help">
                             <span>구분자: |</span>
                             <span>치환자: [닉네임], [출석일], [연속출석일]</span>
@@ -206,7 +211,7 @@
                     </form>
 
                     {% if dashboard.greetings %}
-                    <table class="compact-table">
+                    <table class="stack-table">
                         <thead>
                             <tr>
                                 <th style="width: 24%;">키워드</th>
@@ -219,8 +224,8 @@
                             {% for greeting in dashboard.greetings %}
                             <tr data-resource="greetings" data-key="{{ greeting.keyword }}">
                                 <td>{{ greeting.keyword }}</td>
-                                <td><textarea name="response" title="구분자(|)로 나눈 각 응답 항목은 {{ limits.max_chat_response_chars }}자 이하여야 합니다.">{{ greeting.response }}</textarea></td>
-                                <td>{{ greeting.created_at.strftime("%Y-%m-%d") if greeting.created_at else "-" }}</td>
+                                <td data-label="응답"><textarea name="response" title="구분자(|)로 나눈 각 응답 항목은 {{ limits.max_chat_response_chars }}자 이하여야 합니다.">{{ greeting.response }}</textarea></td>
+                                <td data-label="등록일">{{ greeting.created_at.strftime("%Y-%m-%d") if greeting.created_at else "-" }}</td>
                                 <td>
                                     <div class="actions">
                                         <button class="primary" type="button" data-action="save">저장</button>
@@ -239,9 +244,9 @@
                 </div>
             </article>
 
-            <article class="panel wide">
+            <article class="panel">
                 <div class="panel-head">
-                    <h2>출석 랭킹</h2>
+                    <h3>출석 랭킹</h3>
                 </div>
                 <div class="panel-body">
                     {% if dashboard.attendance_rank %}
@@ -272,8 +277,94 @@
                     {% endif %}
                 </div>
             </article>
-        </section>
-    </main>
+            </section>
+            <section class="view" id="notifications" aria-labelledby="notificationsTitle">
+                <div class="view-head">
+                    <h2 id="notificationsTitle">알림</h2>
+                    <p>방송 시작과 유튜브 새 영상을 디스코드로 알립니다.</p>
+                </div>
+            <article class="panel">
+                <div class="panel-head">
+                    <h3>치지직 방송 시작 알림</h3>
+                    <span class="badge {{ 'ok' if live_notification else '' }}">{{ "활성" if live_notification else "미설정" }}</span>
+                </div>
+                <div class="panel-body">
+                    <dl class="meta">
+                        <dt>디스코드 채널</dt>
+                        <dd>{{ live_notification.destination_channel_id if live_notification else "-" }}</dd>
+                    </dl>
+                    <p class="hint">치지직 채팅에서 <code>{{ prefix }}알림설정 [디스코드채널ID]</code>로 설정하고 <code>{{ prefix }}알림삭제</code>로 해제합니다. <a href="/guide/commands#discord">설정 방법</a></p>
+                </div>
+            </article>
+
+            {% if youtube_enabled %}
+            <article class="panel">
+                <div class="panel-head">
+                    <div class="panel-title">
+                        <h3>유튜브 새 영상 알림</h3>
+                        <div class="token-help">
+                            <span>치환자: [채널명], [제목]</span>
+                        </div>
+                    </div>
+                    <span class="badge">{{ youtube_notifications|length }} / {{ limits.max_youtube_notifications }}개</span>
+                </div>
+                <div class="panel-body">
+                    {% if youtube_notifications|length < limits.max_youtube_notifications %}
+                    <form class="editor youtube-editor" data-resource="youtube-notifications">
+                        <input name="youtube_channel" aria-label="유튜브 채널" placeholder="유튜브 채널 주소 또는 @핸들" required>
+                        <input name="discord_channel_id" aria-label="디스코드 채널 ID" inputmode="numeric" placeholder="디스코드 채널 ID" value="{{ dashboard.notification.destination_channel_id if dashboard.notification and dashboard.notification.is_active else '' }}" required>
+                        <input name="mention" aria-label="멘션" placeholder="멘션 없음" value="@everyone">
+                        <input name="message" aria-label="알림 멘트" maxlength="200" placeholder="[채널명] 유튜브에 새 영상이 올라왔습니다!">
+                        <button class="primary" type="submit">추가</button>
+                    </form>
+                    {% endif %}
+
+                    {% if youtube_notifications %}
+                    <table class="stack-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 18%;">유튜브 채널</th>
+                                <th style="width: 190px;">디스코드 채널 ID</th>
+                                <th style="width: 130px;">멘션</th>
+                                <th>멘트</th>
+                                <th style="width: 80px;">상태</th>
+                                <th style="width: 130px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in youtube_notifications %}
+                            <tr data-resource="youtube-notifications" data-key="{{ item.youtube_channel_id }}">
+                                <td><a href="https://www.youtube.com/channel/{{ item.youtube_channel_id }}" target="_blank" rel="noopener noreferrer">{{ item.youtube_channel_name }}</a></td>
+                                <td data-label="디스코드 채널 ID"><input name="discord_channel_id" aria-label="디스코드 채널 ID" inputmode="numeric" value="{{ item.discord_channel_id }}"></td>
+                                <td data-label="멘션"><input name="mention" aria-label="멘션" placeholder="없음" value="{{ item.mention or '' }}"></td>
+                                <td data-label="멘트"><textarea name="message" aria-label="알림 멘트" maxlength="200" placeholder="[채널명] 유튜브에 새 영상이 올라왔습니다!">{{ item.message or '' }}</textarea></td>
+                                <td data-label="상태">
+                                    <label class="status-toggle">
+                                        <input name="is_active" type="checkbox" {% if item.is_active %}checked{% endif %}>
+                                        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                                    </label>
+                                </td>
+                                <td>
+                                    <div class="actions">
+                                        <button class="primary" type="button" data-action="save">저장</button>
+                                        <button class="danger" type="button" data-action="delete">삭제</button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="empty">등록된 유튜브 채널이 없습니다.</p>
+                    {% endif %}
+                    <p class="hint">매시 2분과 32분에 새 영상을 확인합니다. 멘션에는 @everyone, @here 또는 디스코드 역할 ID를 입력하고, 원하지 않으면 비워두세요. 멘트를 비워두면 기본 문구로 보냅니다. <a href="/guide/commands#youtube">설정 방법</a></p>
+                    <p class="status" data-status="youtube-notifications"></p>
+                </div>
+            </article>
+            {% endif %}
+            </section>
+        </main>
+    </div>
     {% include "_policy_footer.html" %}
 
     <script id="dashboardLimits" type="application/json">{{ limits|tojson }}</script>

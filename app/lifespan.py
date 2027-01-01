@@ -18,6 +18,7 @@ from app.features.discord_bot.main import bot, discord_token, start_discord_bot
 from app.features.attendance_cleanup import AttendanceCleanup
 from app.features.live_state_poller import LiveStatePoller
 from app.features.drawing_donation.cleanup import DrawingDonationCleanup
+from app.features.youtube_notifications.poller import YouTubeNotificationPoller
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -75,6 +76,10 @@ async def lifespan(app: FastAPI):
     else:
         print("⚠️ DISCORD_TOKEN이 없어 디스코드 봇을 시작하지 않습니다.")
 
+    youtube_task = None
+    if discord_token and config.YOUTUBE_API_KEY:
+        youtube_task = asyncio.create_task(YouTubeNotificationPoller(session_factory).run())
+
     log_archive_stop = asyncio.Event()
     log_archive_task = asyncio.create_task(run_channel_log_archive(log_archive_stop))
     try:
@@ -109,6 +114,13 @@ async def lifespan(app: FastAPI):
         await session_watchdog_task
     except asyncio.CancelledError:
         pass
+
+    if youtube_task:
+        youtube_task.cancel()
+        try:
+            await youtube_task
+        except asyncio.CancelledError:
+            pass
 
     if discord_task:
         await bot.close()
