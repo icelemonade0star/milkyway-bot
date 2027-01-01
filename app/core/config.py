@@ -20,6 +20,10 @@ CHZZK_REDIRECT_URL = os.getenv("CHZZK_REDIRECT_URL", REDIRECT_URL)
 DASHBOARD_COOKIE_SECURE = os.getenv("DASHBOARD_COOKIE_SECURE", "true").lower() == "true"
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://milkywaybot.cloud").rstrip("/")
 
+# 약관과 처리방침에 표시할 운영자 정보. 공개 저장소에 실명과 이메일을 적지 않고 .env에서만 설정한다.
+POLICY_OPERATOR_NAME = os.getenv("POLICY_OPERATOR_NAME", "").strip() or "별아레"
+POLICY_CONTACT_EMAIL = os.getenv("POLICY_CONTACT_EMAIL", "").strip()
+
 # --- 데이터베이스 설정 ---
 DB_USER = os.getenv("DB_USER")
 DB_PASSWORD = os.getenv("DB_PASSWORD")

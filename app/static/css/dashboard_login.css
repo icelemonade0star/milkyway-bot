@@ -56,3 +56,14 @@ a:hover {
     font-size: 13px;
 }
 
+.agreement {
+    font-size: 13px;
+}
+
+.agreement a {
+    display: inline;
+    background: none;
+    color: var(--accent-dark);
+    font-size: inherit;
+    text-decoration: underline;
+}

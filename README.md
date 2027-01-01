@@ -90,6 +90,9 @@ SSH_PASSWORD=ssh_password
 CLIENT_SECRET=your_chzzk_client_secret
 OPENAPI_BASE=https://openapi.chzzk.naver.com
 PUBLIC_SITE_URL=https://milkywaybot.cloud
+# 약관·처리방침에 표시할 운영자 이름과 문의 이메일. 실제 값은 .env에만 적고 커밋하지 않습니다.
+POLICY_OPERATOR_NAME=
+POLICY_CONTACT_EMAIL=
 # 로컬 HTTP 테스트 시 false, 운영 HTTPS 환경에서는 true 권장
 DASHBOARD_COOKIE_SECURE=true
 
@@ -214,6 +217,7 @@ ADMIN_TOKEN=your_secure_admin_token_here
 
 **출석 명령어 주의사항:**
 
+- 방송 종료 후 1시간 안에 다시 켜면 같은 방송으로 계산합니다. 한 번만 출석할 수 있고, 다시 켠 방송에서 출석하지 않아도 연속 출석이 끊기지 않습니다.
 - 대시보드에서 추가하는 출석 명령어는 채널마다 1개만 등록할 수 있습니다.
 - 출석 명령어의 쿨타임은 시청자별로 적용되므로, 여러 시청자가 동시에 사용할 수 있습니다.
 - 방송 시작 직후 많은 시청자가 출석 명령어를 사용하면 출석 응답이 채팅에 많이 표시될 수 있습니다.
@@ -237,6 +241,10 @@ curl -H "X-Admin-Token: your_token" https://milkywaybot.cloud/auth/list
 # 개발 모드 실행 (코드 변경 시 자동 재시작)
 uvicorn app.main:app --reload
 ```
+
+### 출석 기록 보관
+
+마지막으로 출석한 방송의 시작 시각부터 365일이 지난 시청자의 출석 기록을 삭제합니다. 서버 시작 시와 이후 24시간마다 확인하며, 비활성 채널의 기록도 포함합니다. 삭제된 시청자가 다시 출석하면 총 출석과 연속 출석이 1부터 시작합니다. 삭제한 기록은 보관 중인 DB 백업에서만 복원할 수 있습니다.
 
 ### 장기 미방송 채널
 
