@@ -4,7 +4,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.features.auth.service import AuthService
 from app.features.chat.service import ChatService
 from app.redis.redis_service import RedisConfigService
 
@@ -40,59 +39,49 @@ class DashboardService:
         self.chat_service = ChatService(db)
         self.redis_service = RedisConfigService()
 
-    async def get_dashboard_data(self, platform: str, channel_id: str):
-        auth_service = AuthService(self.db)
-        auth_token = await auth_service.get_auth_token_by_id(platform, channel_id)
-        if not auth_token:
-            return None
-        v2_channel = await auth_service.get_v2_channel_by_platform_id(platform, channel_id)
-
-        config = await self.chat_service.get_channel_config(channel_id, platform)
-
-        if not v2_channel:
-            return None
-
+    async def get_dashboard_data(self, channel: models.V2Channel):
+        config = await self.db.get(models.V2ChannelConfig, channel.id)
         attendance_model = models.V2ViewerAttendance
-        attendance_channel_id = v2_channel.id
 
         attendance_stats = (await self.db.execute(
             select(
                 func.count(attendance_model.id),
                 func.coalesce(func.sum(attendance_model.attendance_count), 0),
             )
-            .where(attendance_model.channel_id == attendance_channel_id)
+            .where(attendance_model.channel_id == channel.id)
         )).one()
         attendance_users, attendance_total = attendance_stats
 
         notification = (await self.db.execute(
             select(models.V2LiveNotification).where(
-                models.V2LiveNotification.channel_id == v2_channel.id,
+                models.V2LiveNotification.channel_id == channel.id,
                 models.V2LiveNotification.destination_platform == "discord",
             ).limit(1)
         )).scalar_one_or_none()
 
-        all_commands = sorted(
-            await self.chat_service.get_channel_commands(channel_id, platform, include_inactive=True),
-            key=lambda command: command.command,
-        )
+        # 비활성 명령어도 대시보드에서는 다시 켤 수 있어야 한다.
+        command_model = models.V2ChannelChatCommand
+        rows = await self.db.scalars(select(command_model).where(command_model.channel_id == channel.id))
+        all_commands = sorted(rows, key=lambda command: command.command)
         commands = [command for command in all_commands if command.type != "attendance"]
         attendance_commands = [command for command in all_commands if command.type == "attendance"]
         attendance_command = attendance_commands[0] if attendance_commands else None
 
-        greetings = sorted(
-            await self.chat_service.get_channel_greetings(channel_id, platform),
-            key=lambda greeting: greeting.keyword,
-        )
+        greeting_model = models.V2ChannelGreeting
+        greeting_rows = await self.db.scalars(select(greeting_model).where(
+            greeting_model.channel_id == channel.id, greeting_model.is_active.is_(True),
+        ))
+        greetings = sorted(greeting_rows, key=lambda greeting: greeting.keyword)
 
         attendance_rank = (await self.db.execute(
             select(attendance_model)
-            .where(attendance_model.channel_id == attendance_channel_id)
+            .where(attendance_model.channel_id == channel.id)
             .order_by(attendance_model.attendance_count.desc(), attendance_model.streak_count.desc())
             .limit(10)
         )).scalars().all()
 
         return {
-            "auth": auth_token,
+            "channel": channel,
             "config": config,
             "notification": notification,
             "commands": commands,

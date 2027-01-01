@@ -41,8 +41,8 @@ def test_inactive_commands_stay_editable_in_dashboard(postgres_url):  # noqa: F8
             service = DashboardService(db)
             for name, response, kind in [("규칙", "내용", "text"), ("출첵", ATTENDANCE, "attendance")]:
                 assert await service.save_command("chzzk", "channel", name, response, 5, False, kind) == (True, None)
-            data = await service.get_dashboard_data("chzzk", "channel")
-            assert data is not None
+            channel = (await db.execute(select(V2Channel))).scalar_one()
+            data = await service.get_dashboard_data(channel)
             assert [(item.command, item.is_active) for item in data["commands"]] == [("규칙", False)]
             assert data["attendance_command"].command == "출첵"
             # 채팅의 !채널명령어 목록에는 실제로 쓸 수 있는 명령어만 나온다.

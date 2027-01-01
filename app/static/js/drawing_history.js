@@ -159,10 +159,6 @@
     }
     refresh.addEventListener("click", () => load());
     more.addEventListener("click", () => load(false));
-    window.addEventListener("drawing-settings-saved", event => {
-        receiving = Boolean(event.detail.enabled);
-        for (const entry of entries.values()) updateEntry(entry);
-    });
     window.addEventListener("drawing-receiving-state", event => {
         receiving = Boolean(event.detail.enabled);
         for (const entry of entries.values()) updateEntry(entry);

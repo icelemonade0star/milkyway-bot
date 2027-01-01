@@ -29,7 +29,6 @@
                 typeof data.detail === "string" ? data.detail : "설정 저장에 실패했습니다.");
             status.textContent = "설정을 저장했어요."; test();
             savedOptions = data.options || submitted; updateDirty();
-            window.dispatchEvent(new CustomEvent("drawing-settings-saved", {detail: savedOptions}));
         } catch (error) { status.textContent = error.message; }
         finally { button.disabled = false; }
     });
@@ -47,27 +46,4 @@
         } catch { button.textContent = label; input.focus(); input.select(); copyStatus.textContent = "링크를 선택했어요. 직접 복사해주세요."; }
         finally { button.disabled = false; }
     }));
-    let summaryLoading = false;
-    let loginRequired = false;
-    async function queueSummary() {
-        if (summaryLoading) return;
-        summaryLoading = true;
-        const label = document.getElementById("drawingQueueNavSummary");
-        try {
-            const response = await fetch("/auth/dashboard/drawing/queue?offset=0&limit=1", {cache: "no-store"});
-            const data = await response.json();
-            loginRequired = response.status === 401 || response.status === 403;
-            if (loginRequired) {
-                label.textContent = typeof data?.error === "string" ? data.error : "대시보드에 다시 로그인해주세요.";
-                return;
-            }
-            if (!response.ok) throw new Error("대기열 조회 실패");
-            label.textContent = `재생 중 ${data.playing_count} · 대기 ${data.queued_count}`;
-        } catch { label.textContent = "대기열 확인 · 재생 취소"; }
-        finally { summaryLoading = false; }
-    }
-    window.addEventListener("drawing-settings-saved", queueSummary);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") queueSummary(); });
-    setInterval(() => { if (!loginRequired && document.visibilityState === "visible") queueSummary(); }, 3000);
-    queueSummary();
 })();

@@ -222,7 +222,6 @@
     previous.addEventListener("click", () => { offset = Math.max(0, offset - pageSize); load(true); });
     next.addEventListener("click", () => { offset += pageSize; load(true); });
     window.addEventListener("drawing-queue-changed", () => load());
-    window.addEventListener("drawing-settings-saved", () => load());
     window.addEventListener("pageshow", event => { if (event.persisted) load(); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
     setInterval(() => { if (!loading && !frozen() && document.visibilityState === "visible") load(); }, 3000);

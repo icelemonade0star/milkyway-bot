@@ -20,7 +20,7 @@ VIEWS = ["home", "chat", "notifications"]
 def render() -> str:
     responses = {"checked": "출석", "already_checked": "중복", "not_streaming": ""}
     dashboard = {
-        "auth": NS(channel_name="테스트", channel_id="channel"), "config": None,
+        "channel": NS(channel_name="테스트", platform_channel_id="channel"), "config": None,
         "notification": NS(is_active=True, destination_channel_id=DISCORD_ID),
         "commands": [NS(command="규칙", response="서로 존중해주세요", cooldown_seconds=5, is_active=True)],
         "attendance_command": NS(command="출석", cooldown_seconds=5, is_active=True), "attendance_responses": responses,

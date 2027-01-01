@@ -142,6 +142,7 @@ ADMIN_TOKEN=your_secure_admin_token_here
 - `/auth/dashboard/login`에서 치지직 OAuth 인증
 - 치지직 redirect URI는 기존 `/auth/callback` 하나만 사용
 - callback에서 등록된 채널 여부 확인 후 대시보드 세션 발급
+- 대시보드 첫 화면은 로그인한 채널의 활성 상태를 한 번 확인하고 같은 채널 ID로 설정과 통계를 조회합니다. 이 화면을 열 때 치지직 인증 토큰은 조회하지 않습니다.
 
 **채팅·후원·구독 이벤트 수신:**
 

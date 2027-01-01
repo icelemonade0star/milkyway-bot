@@ -72,8 +72,6 @@ hr { border: 0; border-top: 1px solid #e0e8e1; margin: 26px 0; }
 .drawing-tabs { display: flex; gap: 8px; margin-top: 24px; }
 .drawing-tabs a { padding: 12px 16px; border-radius: 10px; color: #246544; text-decoration: none; font-size: 14px; font-weight: 600; }
 .drawing-tabs a[aria-current="page"] { background: #246544; color: white; }
-.drawing-queue-shortcut { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; padding: 14px 18px; margin-bottom: 24px; border-radius: 12px; background: #e6f1e9; color: #246544; text-decoration: none; font-size: 14px; font-weight: 600; }
-.drawing-queue-shortcut span { font-weight: 400; }
 .playback-dashboard .drawing-intro { margin-top: 28px; }
 .playback-dashboard .drawing-queue { margin-top: 0; }
 .broadcast-replay { margin-top: 24px; }

@@ -786,9 +786,12 @@ def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(widt
                 route.fulfill(json={"status": "success", "options": saved[-1]})
         page.route("**/auth/dashboard/drawing", settings)
         page.route("**/drawing/overlay/test?preview=1", lambda route: route.fulfill(body="<html></html>", content_type="text/html"))
-        page.route("**/auth/dashboard/drawing/queue*", lambda route: route.fulfill(json={"playing_count": 1, "queued_count": 2}))
+        queue_requests = []
+        def track_queue(route: Route):
+            queue_requests.append(route.request.url)
+            route.fulfill(json={"playing_count": 1, "queued_count": 2})
+        page.route("**/auth/dashboard/drawing/queue*", track_queue)
         page.goto("http://localhost/auth/dashboard/drawing")
-        page.wait_for_function("document.getElementById('drawingQueueNavSummary').textContent.includes('재생 중 1')")
         assert page.get_by_role("link", name="재생 관리", exact=True).get_attribute("href") == "/auth/dashboard/drawing/playback"
         assert page.locator("#drawingQueueList, #drawingHashtagReplay").count() == 0
         assert page.locator("#drawingSettingsDirty").is_hidden()
@@ -812,11 +815,9 @@ def test_settings_menu_copy_feedback_unsaved_changes_and_widescreen_preview(widt
         page.locator("#drawingSettingsDirty").wait_for(state="hidden")
         assert saved[0]["enabled"] is True and page.locator("#drawingSettingsDirty").is_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not errors
-        page.route("**/auth/dashboard/drawing/queue*", lambda route: route.fulfill(
-            status=403, json={"error": "다시 로그인해주세요."}))
-        page.reload()
-        page.wait_for_function("document.getElementById('drawingQueueNavSummary').textContent.includes('다시 로그인')",
-                               timeout=5000)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.clock.run_for(6500)
+        assert not queue_requests
 
 
 def test_playback_progress_disabled_receiving_and_single_page_navigation_are_clear(browser):
