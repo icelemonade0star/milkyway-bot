@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import discord
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import V2Channel, V2YouTubeNotification, V2YouTubeNotificationDelivery
@@ -24,6 +24,8 @@ MAX_VIDEO_AGE = timedelta(hours=24)
 # 전송 중에 프로세스가 끝난 기록은 이 시간이 지나면 다시 시도한다.
 STALE_PENDING = timedelta(minutes=5)
 UNFINISHED = ("pending", "failed")
+# YouTube API 정책(III.E.4)은 저장한 채널 정보를 30일 안에 갱신하거나 지우도록 정한다.
+NAME_REFRESH_INTERVAL = timedelta(days=1)
 
 
 def seconds_until_next_check(now: datetime) -> float:
@@ -77,6 +79,7 @@ class YouTubeNotificationPoller:
         self.session_factory = session_factory
         self.client_factory = client_factory
         self.discord = DiscordService()
+        self._names_refreshed_at: datetime | None = None
 
     async def run(self):
         logger.info("유튜브 알림 확인 시작: 매시 2분과 32분")
@@ -88,6 +91,30 @@ class YouTubeNotificationPoller:
                 await self.poll_once()
             except Exception as exc:
                 logger.warning("유튜브 알림 확인 실패, 다음 주기에 재시도: %s", exc)
+            try:
+                await self.refresh_channel_names(datetime.now(timezone.utc))
+            except Exception as exc:
+                logger.warning("유튜브 채널명 갱신 실패, 다음 주기에 재시도: %s", exc or type(exc).__name__)
+
+    async def refresh_channel_names(self, now: datetime) -> None:
+        """꺼둔 알림과 쉬는 스트리머의 설정까지 하루 한 번 최신 채널명으로 바꾼다."""
+        if self._names_refreshed_at and now - self._names_refreshed_at < NAME_REFRESH_INTERVAL:
+            return
+        notification = V2YouTubeNotification
+        async with self.session_factory() as db:
+            channel_ids = (await db.scalars(select(notification.youtube_channel_id.distinct()))).all()
+        if channel_ids:
+            async with self.client_factory() as client:
+                channels = await client.channels(list(channel_ids))
+            async with self.session_factory() as db:
+                for channel_id in channel_ids:
+                    # 사라진 채널의 이름은 갱신할 수 없으므로 지우고 채널 ID로 표시한다.
+                    name = channels[channel_id].name if channel_id in channels else channel_id
+                    await db.execute(update(notification).where(
+                        notification.youtube_channel_id == channel_id, notification.youtube_channel_name != name,
+                    ).values(youtube_channel_name=name))
+                await db.commit()
+        self._names_refreshed_at = now
 
     async def poll_once(self) -> int:
         async with self.session_factory() as db:

@@ -26,6 +26,10 @@ def scalar(value):
     return SimpleNamespace(scalar_one_or_none=lambda: value)
 
 
+def broadcasts(*rows):
+    return SimpleNamespace(all=lambda: list(rows))
+
+
 def setup_service(monkeypatch):
     db = SimpleNamespace(
         execute=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock(),
@@ -46,7 +50,7 @@ def test_retry_rolls_back_and_rechecks_existing_attendance(monkeypatch, failure)
     service, db = setup_service(monkeypatch)
     service.sync_stream_session = AsyncMock(side_effect=[failure, SimpleNamespace(opened_at=NOW)])
     existing = SimpleNamespace(last_attendance_at=NOW, attendance_count=7, streak_count=3)
-    db.execute.side_effect = [scalar(None), scalar(existing)]
+    db.execute.side_effect = [broadcasts((NOW, None)), scalar(existing)]
 
     result = asyncio.run(service.process_attendance("channel", "user", "name", "chzzk"))
 
@@ -78,7 +82,8 @@ def test_new_broadcast_counts_once_and_preserves_streak_rules(monkeypatch, previ
         last_attendance_at=previous if previous_attended else previous - timedelta(days=1),
         attendance_count=7, streak_count=3, user_name="old",
     )
-    db.execute.side_effect = [scalar(SimpleNamespace(opened_at=previous)), scalar(attendance)] * 2
+    rows = broadcasts((NOW, None), (previous, previous + timedelta(minutes=30)))
+    db.execute.side_effect = [rows, scalar(attendance)] * 2
     first = asyncio.run(service.process_attendance("channel", "user", "name", "chzzk"))
     second = asyncio.run(service.process_attendance("channel", "user", "name", "chzzk"))
     assert first is not None
@@ -128,7 +133,7 @@ def test_session_creation_collision_is_recovered_by_requery(monkeypatch):
     db.get.return_value = SimpleNamespace(status="OPEN", current_stream_session_id="session-id")
     db.flush.side_effect = IntegrityError("insert", {}, Exception("duplicate"))
     attendance = SimpleNamespace(last_attendance_at=NOW, attendance_count=1, streak_count=1)
-    db.execute.side_effect = [scalar(None), scalar(existing), scalar(None), scalar(attendance)]
+    db.execute.side_effect = [scalar(None), scalar(existing), broadcasts((NOW, None)), scalar(attendance)]
 
     result = asyncio.run(service.process_attendance("channel", "user", "name", "chzzk"))
 
@@ -175,7 +180,7 @@ def test_cached_open_does_not_call_provider_and_first_attendance_is_recorded(mon
     monkeypatch.setattr(overlay_manager, "ensure_raw_client_if_connected", AsyncMock())
     db.get.return_value = SimpleNamespace(status="OPEN", current_stream_session_id="session-id")
     db.execute.side_effect = [
-        scalar(SimpleNamespace(id="session-id", opened_at=NOW)), scalar(None), scalar(None),
+        scalar(SimpleNamespace(id="session-id", opened_at=NOW)), broadcasts((NOW, None)), scalar(None),
     ]
 
     result = asyncio.run(service.process_attendance("channel", "user", "name", "chzzk"))

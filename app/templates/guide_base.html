@@ -2,14 +2,14 @@
 <html lang="ko">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ page.title }} | Milkyway Bot 사용 가이드</title>
+    <title>{{ page.title }} | {{ site_title }}</title>
     <meta name="description" content="{{ page.description }}"><meta name="robots" content="index, follow">
     <link rel="canonical" href="{{ public_site_url }}{{ page.path }}">
     <meta property="og:type" content="website"><meta property="og:site_name" content="Milkyway Bot">
-    <meta property="og:title" content="{{ page.title }} | Milkyway Bot 사용 가이드">
+    <meta property="og:title" content="{{ page.title }} | {{ site_title }}">
     <meta property="og:description" content="{{ page.description }}"><meta property="og:url" content="{{ public_site_url }}{{ page.path }}">
     <meta name="twitter:card" content="summary">
-    <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebPage", "name": page.title + " | Milkyway Bot 사용 가이드", "url": public_site_url + page.path, "description": page.description, "inLanguage": "ko"}|tojson }}</script>
+    <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebPage", "name": page.title + " | " + site_title, "url": public_site_url + page.path, "description": page.description, "inLanguage": "ko"}|tojson }}</script>
     <link rel="stylesheet" href="/static/css/tokens.css"><link rel="stylesheet" href="/static/css/base.css"><link rel="stylesheet" href="/static/css/guide.css">
 </head>
 <body>
@@ -39,10 +39,10 @@
                 </nav>
             </details>
             <main class="guide-content" id="guideContent" tabindex="-1">
-                <header class="guide-page-head"><p class="guide-eyebrow">MILKYWAY BOT GUIDE</p><h1>{{ page.title }}</h1><p>{{ page.description }}</p></header>
+                <header class="guide-page-head"><p class="guide-eyebrow">{{ page.eyebrow or "MILKYWAY BOT GUIDE" }}</p><h1>{{ page.title }}</h1><p>{{ page.description }}</p></header>
                 {% block content %}{% endblock %}
             </main>
-            <footer class="guide-footer"><a href="/guide">가이드 처음으로</a><span>제작자 · 별아레</span></footer>
+            <footer class="guide-footer"><a href="/guide">가이드 처음으로</a><a href="/terms">이용약관</a><a href="/privacy"><strong>개인정보 처리방침</strong></a><span>제작자 · 별아레</span></footer>
         </div>
     </div>
 </body>

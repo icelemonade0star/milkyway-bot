@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
+from app.core import config
 from app.core.config import PUBLIC_SITE_URL, TEMPLATE_DIR
 from xml.sax.saxutils import escape
 
@@ -34,13 +35,43 @@ GUIDE_PAGES = {
     },
 }
 
+POLICY_PAGES = {
+    "terms": {
+        "title": "이용약관", "path": "/terms", "template": "terms.html", "eyebrow": "MILKYWAY BOT POLICY",
+        "description": "밀키웨이 봇을 이용할 때 적용되는 기준을 안내합니다.",
+        "toc": [("service", "서비스와 적용 대상"), ("use", "이용 시작과 종료"), ("rules", "하지 말아야 할 일"),
+                ("content", "설정과 그림"), ("payment", "요금과 후원"), ("changes", "변경, 중단과 책임"),
+                ("contact", "문의")],
+    },
+    "privacy": {
+        "title": "개인정보 처리방침", "path": "/privacy", "template": "privacy.html", "eyebrow": "MILKYWAY BOT POLICY",
+        "description": "밀키웨이 봇이 처리하는 정보와 보관 기간, 삭제를 요청하는 방법을 안내합니다.",
+        "toc": [("items", "처리하는 정보와 목적"), ("retention", "보관 기간과 파기"), ("sharing", "전달되는 곳"),
+                ("cookies", "쿠키와 브라우저 저장소"), ("rights", "권리와 문의"), ("safety", "안전조치와 변경")],
+    },
+}
+
+
+def render_page(request: Request, page: dict, site_title: str = "Milkyway Bot 사용 가이드"):
+    return templates.TemplateResponse(request=request, name=page["template"], context={
+        "request": request, "public_site_url": PUBLIC_SITE_URL, "page": page, "site_title": site_title,
+        "guide_pages": list(GUIDE_PAGES.values()),
+        "operator_name": config.POLICY_OPERATOR_NAME, "contact_email": config.POLICY_CONTACT_EMAIL,
+    })
+
 
 def render_guide(request: Request, key: str):
-    page = GUIDE_PAGES[key]
-    return templates.TemplateResponse(request=request, name=page["template"], context={
-        "request": request, "public_site_url": PUBLIC_SITE_URL, "page": page,
-        "guide_pages": list(GUIDE_PAGES.values()),
-    })
+    return render_page(request, GUIDE_PAGES[key])
+
+
+@guide_router.get("/terms", response_class=HTMLResponse)
+async def get_terms(request: Request):
+    return render_page(request, POLICY_PAGES["terms"], "Milkyway Bot")
+
+
+@guide_router.get("/privacy", response_class=HTMLResponse)
+async def get_privacy(request: Request):
+    return render_page(request, POLICY_PAGES["privacy"], "Milkyway Bot")
 
 
 @guide_router.get("/guide", response_class=HTMLResponse)
@@ -84,7 +115,7 @@ async def google_site_verification():
 async def sitemap_xml():
     entries = "\n".join(
         f"  <url><loc>{escape(PUBLIC_SITE_URL + page['path'])}</loc><changefreq>weekly</changefreq></url>"
-        for page in GUIDE_PAGES.values()
+        for page in [*GUIDE_PAGES.values(), *POLICY_PAGES.values()]
     )
     content = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{entries}\n</urlset>\n'
     return Response(content=content, media_type="application/xml")
