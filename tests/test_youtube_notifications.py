@@ -16,7 +16,7 @@ from app.core import config, security
 from app.db.models import V2Channel, V2YouTubeNotification
 from app.features.discord_bot.cogs.discord_service import DiscordService
 from app.features.youtube_notifications import service as service_module
-from app.features.youtube_notifications.client import YouTubeClient, parse_channel_reference
+from app.features.youtube_notifications.client import YouTubeApiError, YouTubeClient, parse_channel_reference
 from app.features.youtube_notifications.poller import YouTubeNotificationPoller, seconds_until_next_check
 from app.features.youtube_notifications.service import YouTubeNotificationError, YouTubeNotificationService
 from test_channel_settings_postgres import channel_database
@@ -38,6 +38,8 @@ class FakeYouTube:
         self.videos: dict[str, dict] = {}
         self.requests: list[str] = []
         self.quota_exceeded = False
+        self.titles: dict[str, str] = {}
+        self.removed: set[str] = set()
 
     def add(self, video_id: str, published: datetime, broadcast: str = "none", started: datetime | None = None):
         self.videos[video_id] = {
@@ -56,8 +58,8 @@ class FakeYouTube:
         if resource == "channels":
             wanted = request.url.params.get("id") or youtube_id(request.url.params["forHandle"][1:])
             items = [{"id": found, "contentDetails": {"relatedPlaylists": {"uploads": "UU" + found[2:]}},
-                      "snippet": {"title": "@everyone 채널", "thumbnails": {"high": {"url": "https://example.com/me.jpg"}}}}
-                     for found in wanted.split(",")]
+                      "snippet": {"title": self.titles.get(found, "@everyone 채널"), "thumbnails": {"high": {"url": "https://example.com/me.jpg"}}}}
+                     for found in wanted.split(",") if found not in self.removed]
         elif resource == "playlistItems":
             items = [{"contentDetails": {"videoId": video_id}} for video_id in self.videos]
         else:
@@ -198,6 +200,42 @@ def test_shared_channel_is_fetched_once_and_idle_streamers_are_excluded(postgres
             youtube.requests.clear()
             assert await poller.poll_once() == 2
             assert youtube.requests == ["playlistItems", "videos", "channels"]
+    asyncio.run(run())
+
+
+def test_channel_names_are_refreshed_daily_even_when_disabled(postgres_url, youtube, discord_send):  # noqa: F811
+    async def run():
+        async with channel_database(postgres_url) as sessions:
+            await register(sessions, "a")
+            await register(sessions, "b")
+            async with sessions() as db:
+                await db.execute(update(V2YouTubeNotification).values(is_active=False))
+                await db.execute(update(V2Channel).values(is_active=False))
+                await db.commit()
+
+            async def names():
+                async with sessions() as db:
+                    return list(await db.scalars(
+                        select(V2YouTubeNotification.youtube_channel_name).order_by(V2YouTubeNotification.id)))
+
+            poller = YouTubeNotificationPoller(sessions, client_factory=youtube.client)
+            youtube.titles = {youtube_id("a"): "새 이름", youtube_id("b"): "다른 채널"}
+            youtube.quota_exceeded = True
+            with pytest.raises(YouTubeApiError):
+                await poller.refresh_channel_names(NOW)
+            assert await names() == ["@everyone 채널"] * 2
+            # 실패한 갱신은 하루를 기다리지 않고 다시 시도한다.
+            youtube.quota_exceeded = False
+            await poller.refresh_channel_names(NOW + timedelta(minutes=30))
+            assert await names() == ["새 이름", "다른 채널"]
+
+            youtube.removed.add(youtube_id("b"))
+            youtube.requests.clear()
+            await poller.refresh_channel_names(NOW + timedelta(hours=23))
+            assert youtube.requests == []
+            await poller.refresh_channel_names(NOW + timedelta(hours=25))
+            assert youtube.requests == ["channels"]
+            assert await names() == ["새 이름", youtube_id("b")]
     asyncio.run(run())
 
 
