@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 
 os.environ.setdefault("CLIENT_SECRET", "test-client-secret")
 
@@ -45,14 +45,17 @@ def client_for(sessions, monkeypatch) -> httpx.AsyncClient:
 def test_policy_and_one_time_recovery_notice(monkeypatch):
     provider = NS(channel_id="channel", channel_name="test",
                   get_access_token=AsyncMock(return_value=True), get_user_info=AsyncMock(return_value=True))
-    channel = NS(is_active=True)
+    channel = NS(is_active=True, channel_name="test", platform_channel_id="channel")
     monkeypatch.setattr(config, "OPERATOR_CHANNEL_IDS", frozenset())
     monkeypatch.setattr(chzzk, "get_chzzk_auth", lambda db: provider)
     monkeypatch.setattr(chzzk.AuthService, "get_v2_channel_by_platform_id", AsyncMock(return_value=channel))
-    monkeypatch.setattr(chzzk.AuthService, "save_default_platform_auth", AsyncMock(return_value=provider))
-    monkeypatch.setattr(chzzk.AuthService, "is_channel_inactive", AsyncMock(return_value=False))
+    async def save_auth(self, provider):
+        channel.is_active = True
+        return provider
+
+    monkeypatch.setattr(chzzk.AuthService, "save_default_platform_auth", save_auth)
     monkeypatch.setattr(chzzk.session_manager, "get_or_create_session", AsyncMock())
-    monkeypatch.setattr(DashboardService, "get_dashboard_data", AsyncMock(return_value={"auth": provider, "stats": {}}))
+    monkeypatch.setattr(DashboardService, "get_dashboard_data", AsyncMock(return_value={"channel": channel, "stats": {}}))
 
     async def run():
         async with client_for(MagicMock(), monkeypatch) as client:
@@ -114,6 +117,28 @@ def test_dashboard_login_restarts_idle_grace_period(postgres_url, monkeypatch): 
             await age_channel(sessions)
             await LiveStatePoller(sessions)._deactivate_idle_channels(now)
             assert not await is_active(sessions)
+    asyncio.run(run())
+
+
+def test_dashboard_reads_channel_once_without_credentials(postgres_url, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(config, "YOUTUBE_API_KEY", "test-only")
+
+    async def run():
+        async with channel_database(postgres_url) as sessions, client_for(sessions, monkeypatch) as client:
+            client.cookies.set("dashboard_session", security.create_dashboard_session_token("missing"))
+            assert (await client.get("/auth/dashboard")).status_code == 403
+            client.cookies.set("dashboard_session", security.create_dashboard_session_token("channel"))
+            statements = []
+
+            @event.listens_for(sessions.kw["bind"].sync_engine, "before_cursor_execute")
+            def record_query(conn, cursor, statement, parameters, context, executemany):
+                statements.append(statement)
+
+            page = await client.get("/auth/dashboard")
+            assert page.status_code == 200 and "test · channel" in page.text
+            assert sum("v2_channels" in sql for sql in statements) == 1
+            assert not any("v2_platform_credentials" in sql for sql in statements)
+
     asyncio.run(run())
 
 

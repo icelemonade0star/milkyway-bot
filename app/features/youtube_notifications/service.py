@@ -46,11 +46,10 @@ class YouTubeNotificationService:
             raise YouTubeNotificationError("채널 정보를 찾을 수 없습니다.", 403)
         return channel
 
-    async def list(self, platform: str, platform_channel_id: str):
+    async def list(self, channel: V2Channel):
         return (await self.db.scalars(
             select(V2YouTubeNotification)
-            .join(V2Channel, V2YouTubeNotification.channel_id == V2Channel.id)
-            .where(V2Channel.platform == platform, V2Channel.platform_channel_id == platform_channel_id)
+            .where(V2YouTubeNotification.channel_id == channel.id)
             .order_by(V2YouTubeNotification.id)
         )).all()
 

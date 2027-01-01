@@ -102,17 +102,15 @@ async def dashboard(
     except HTTPException:
         return templates.TemplateResponse(request=request, name="dashboard_login.html")
 
-    if await AuthService(db).is_channel_inactive(DASHBOARD_PLATFORM, session["channel_id"]):
+    channel = await AuthService(db).get_v2_channel_by_platform_id(DASHBOARD_PLATFORM, session["channel_id"])
+    if channel is None:
+        raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
+    if not channel.is_active:
         return templates.TemplateResponse(request=request, name="dashboard_login.html")
 
-    dashboard_data = await DashboardService(db).get_dashboard_data(DASHBOARD_PLATFORM, session["channel_id"])
-    if not dashboard_data:
-        raise HTTPException(status_code=403, detail="등록된 채널 정보를 찾을 수 없습니다.")
-
+    dashboard_data = await DashboardService(db).get_dashboard_data(channel)
     youtube_enabled = bool(config.YOUTUBE_API_KEY)
-    youtube_notifications = (
-        await YouTubeNotificationService(db).list(DASHBOARD_PLATFORM, session["channel_id"]) if youtube_enabled else []
-    )
+    youtube_notifications = await YouTubeNotificationService(db).list(channel) if youtube_enabled else []
 
     restored = request.cookies.get(RESTORED_COOKIE) == "1"
     response = templates.TemplateResponse(

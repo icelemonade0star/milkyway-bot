@@ -180,7 +180,7 @@ class ChatService:
             logger.error("DB 작업 실패: %s", e)
             return []
             
-    async def get_channel_commands(self, channel_id: str, platform: str, *, include_inactive: bool = False):
+    async def get_channel_commands(self, channel_id: str, platform: str):
         try:
             v2_channel = await self._get_v2_channel(channel_id, platform)
             if not v2_channel:
@@ -188,9 +188,8 @@ class ChatService:
 
             stmt = select(models.V2ChannelChatCommand).where(
                 models.V2ChannelChatCommand.channel_id == v2_channel.id,
+                models.V2ChannelChatCommand.is_active.is_(True),
             )
-            if not include_inactive:
-                stmt = stmt.where(models.V2ChannelChatCommand.is_active == True)
             result = await self.db.execute(stmt)
             return result.scalars().all()
         except Exception as e:
